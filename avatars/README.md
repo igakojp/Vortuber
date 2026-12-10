@@ -20,7 +20,11 @@ two legs. VorTuber finds the parts by node name (case and `_`/`-`/spaces ignored
 | legL  | `Left Leg`, `LLeg`, `LeftUpperLeg`     |
 | legR  | `Right Leg`, `RLeg`, `RightUpperLeg`   |
 
-- The **head** and **torso** are required.
+- The **torso** is required. If the part names say nothing (the Vortex bodies use
+  `R7Body_1` ... `R7Body_5`), VorTuber finds the torso, arms and legs by their position.
+- If the model has no head (the Vortex bodies have none), VorTuber adds a plain one.
+- Models made in Blockbench (like the Vortex bodies) face -Z and are turned around
+  automatically. Add `"facing": "-z"` or `"+z"` to `rig-map.json` to override.
 - Like classic R6 animation, each arm and leg is one rigid part that turns at its top
   (shoulder or hip). The head turns at its bottom. Nothing bends or stretches.
 - Meshes that are not one of the parts (hats, hair, accessories) follow the nearest part.

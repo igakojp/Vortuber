@@ -258,26 +258,23 @@ const norm = (s) => s.toLowerCase().replace(/[\s_\-.:]/g, '');
 export class GlbAvatar extends RigBase {
   static async load(url, rigMap) {
     const gltf = await new GLTFLoader().loadAsync(url);
-    return new GlbAvatar(gltf.scene, rigMap || {});
+    const map = rigMap || {};
+    // glTF models face +z, but Blockbench (used for the Vortex bodies) puts the front at -z.
+    const facing = map.facing || (/blockbench/i.test(gltf.parser?.json?.asset?.generator || '') ? '-z' : '+z');
+    return new GlbAvatar(gltf.scene, map, facing);
   }
 
-  constructor(scene, rigMap) {
+  constructor(scene, rigMap, facing = '+z') {
     super();
     this.report = { found: [], missing: [] };
-    scene.updateMatrixWorld(true);
 
-    // Scale the model so it is about 5.2 units tall, like the block avatar, feet at y = 0.
-    const box = new Box3().setFromObject(scene);
-    const size = box.getSize(new Vector3());
-    const scale = size.y > 0 ? 5.2 / size.y : 1;
-    const holder = new Group();
-    holder.scale.setScalar(scale);
-    holder.position.set(-(box.min.x + size.x / 2) * scale, -box.min.y * scale, -(box.min.z + size.z / 2) * scale);
-    holder.add(scene);
-    this.root.add(holder);
-    this.root.updateMatrixWorld(true);
+    // Turn the model to face the camera (+z).
+    const turned = new Group();
+    turned.add(scene);
+    if (facing === '-z') turned.rotation.y = Math.PI;
+    turned.updateMatrixWorld(true);
 
-    // Find the parts.
+    // Find the parts: first by name (R6 names or avatars/rig-map.json), then by shape.
     const nodes = [];
     scene.traverse((o) => { if (o.name) nodes.push(o); });
     const parts = {};
@@ -285,12 +282,31 @@ export class GlbAvatar extends RigBase {
       const wanted = rigMap[key] ? [norm(rigMap[key])] : DEFAULT_NAMES[key];
       let hit = null; // earlier names in the list win
       for (const name of wanted) { hit = nodes.find((n) => norm(n.name) === name); if (hit) break; }
-      if (hit) { parts[key] = hit; this.report.found.push(`${key} = ${hit.name}`); } else if (key !== 'hips') this.report.missing.push(key); // R6 has no hips part
+      if (hit) { parts[key] = hit; this.report.found.push(`${key} = ${hit.name}`); }
     }
-    if (!parts.torso || !parts.head) {
-      throw new Error(`Could not find the head and torso in this model. Missing: ${this.report.missing.join(', ')}. ` +
-        'Add their node names to avatars/rig-map.json.');
+    if (!parts.torso) Object.assign(parts, findPartsByShape(scene, this.report));
+
+    // Vortex body files have no head: add a plain one (the face is drawn on it).
+    if (parts.torso && !parts.head) {
+      parts.head = makeHead(parts.torso, turned);
+      this.report.found.push('head = added (the model has none)');
     }
+    for (const key of ['torso', 'armL', 'armR', 'legL', 'legR']) if (!parts[key]) this.report.missing.push(key);
+    if (!parts.torso) {
+      throw new Error(`Could not find the torso in this model. Missing: ${this.report.missing.join(', ')}. ` +
+        'Add the node names to avatars/rig-map.json.');
+    }
+
+    // Scale the model so it is about 5.2 units tall, like the block avatar, feet at y = 0.
+    const box = new Box3().setFromObject(turned);
+    const size = box.getSize(new Vector3());
+    const scale = size.y > 0 ? 5.2 / size.y : 1;
+    const holder = new Group();
+    holder.scale.setScalar(scale);
+    holder.position.set(-(box.min.x + size.x / 2) * scale, -box.min.y * scale, -(box.min.z + size.z / 2) * scale);
+    holder.add(turned);
+    this.root.add(holder);
+    this.root.updateMatrixWorld(true);
 
     // Make a pivot at each joint and hang the part (with everything attached to it) from it.
     const boxes = {};
@@ -412,6 +428,50 @@ GlbAvatar.prototype.setPartTextures = function setPartTextures(textures) {
     }
   }
 };
+
+/**
+ * Finds R6 parts by where they are, for models whose part names say nothing
+ * (like Vortex's R7Body_1..5). The avatar's left is +x after turning.
+ */
+function findPartsByShape(scene, report) {
+  scene.updateMatrixWorld(true);
+  const meshes = [];
+  scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  if (!meshes.length) return {};
+  const info = meshes.map((m) => {
+    const b = new Box3().setFromObject(m);
+    return { m, b, c: b.getCenter(new Vector3()), s: b.getSize(new Vector3()) };
+  });
+  const all = new Box3(); info.forEach((i) => all.union(i.b));
+  const width = all.max.x - all.min.x;
+  const midX = (all.min.x + all.max.x) / 2;
+  const central = info.filter((i) => Math.abs(i.c.x - midX) < width * 0.12);
+  if (!central.length) return {};
+  const torso = central.reduce((a, b) => (b.s.x > a.s.x ? b : a));         // widest middle part
+  const above = central.filter((i) => i !== torso && i.c.y > torso.b.max.y - 1e-6);
+  const head = above.length ? above.reduce((a, b) => (b.c.y > a.c.y ? b : a)) : null;
+  const sides = info.filter((i) => !central.includes(i));
+  const pick = (list, left) => list.filter((i) => (left ? i.c.x > midX : i.c.x < midX))
+    .reduce((a, b) => (!a || b.s.y * b.s.x > a.s.y * a.s.x ? b : a), null)?.m;
+  const arms = sides.filter((i) => i.c.y >= torso.b.min.y);
+  const legs = sides.filter((i) => i.c.y < torso.b.min.y);
+  const parts = { torso: torso.m, armL: pick(arms, true), armR: pick(arms, false), legL: pick(legs, true), legR: pick(legs, false) };
+  if (head) parts.head = head.m;
+  for (const [k, v] of Object.entries(parts)) if (v) report.found.push(`${k} = ${v.name || 'unnamed'} (by position)`);
+  return parts;
+}
+
+/** A plain head on top of the torso, sized like an R6 head (0.6 of the torso width). */
+function makeHead(torsoNode, parent) {
+  const tb = new Box3().setFromObject(torsoNode);
+  const w = (tb.max.x - tb.min.x) * 0.6;
+  const head = new Mesh(new BoxGeometry(w, w, w), new MeshStandardMaterial({ color: 0xf2c9a0, roughness: 0.8 }));
+  head.name = 'VorTuberHead';
+  parent.add(head);
+  parent.updateMatrixWorld(true);
+  head.position.copy(parent.worldToLocal(new Vector3((tb.min.x + tb.max.x) / 2, tb.max.y + w / 2, (tb.min.z + tb.max.z) / 2)));
+  return head;
+}
 
 function isDescendant(o, ancestor) {
   for (let p = o.parent; p; p = p.parent) if (p === ancestor) return true;

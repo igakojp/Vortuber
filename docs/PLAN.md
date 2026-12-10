@@ -5,7 +5,9 @@ VorTuber is made by Claude (Anthropic) from the project owner's design.
 Confirmed:
 
 - The Vortex body is R6-style: head, torso, two arms, two legs; limbs do not bend.
-- Vortex has `male.glb` and `female.glb`.
+- Vortex has `male.glb` and `female.glb`. `male.glb` (Blockbench export) has five parts,
+  `R7Body_1`..`R7Body_5`: torso, two arms, two legs, each a tapered block; **no head**. It faces
+  -Z, and its UVs use the same 512×512 clothing template as Vortex shirts and pants.
 - Shirts and pants work like classic clothing: flat images wrapped on the body.
 - Hats and accessories are 3D models, not flat images.
 - A face is one flat image on the front of the head. Eyes and mouth are not separate,
