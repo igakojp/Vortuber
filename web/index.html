@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VorTuber</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "/vendor/three/three.module.min.js",
+      "three/addons/": "/vendor/three/addons/"
+    } }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">VorTuber</div>
+    <div id="status" class="status">Starting...</div>
+    <div class="obs-url">
+      <span>OBS Browser Source:</span>
+      <code id="obsUrl"></code>
+      <button id="copyObs" type="button">Copy</button>
+    </div>
+    <button id="panic" class="panic" type="button" title="Hide or freeze the avatar on stream">Panic</button>
+  </header>
+
+  <main class="layout">
+    <section class="preview">
+      <canvas id="avatarCanvas"></canvas>
+      <div class="cam" id="camBox">
+        <video id="video" muted playsinline></video>
+        <canvas id="overlay"></canvas>
+        <div class="meters">
+          <div class="meter"><span>Face</span><i id="mFace"></i></div>
+          <div class="meter"><span>Body</span><i id="mBody"></i></div>
+          <div class="meter"><span>Mic</span><b><em id="mMic"></em></b></div>
+        </div>
+      </div>
+      <div class="frozen-badge" id="panicBadge" hidden></div>
+    </section>
+
+    <aside class="panel">
+      <details open>
+        <summary>Avatar</summary>
+        <label>User ID
+          <input id="userId" type="text" inputmode="numeric" autocomplete="off" placeholder="Your Vortex user ID">
+        </label>
+        <p class="note">Loading an avatar by user ID is not available yet. For now, put a <code>.glb</code>
+          model in the <code>avatars</code> folder and pick it below.</p>
+        <label>Model
+          <select id="avatarModel"></select>
+        </label>
+        <div class="row colors" id="colorRow">
+          <label>Skin <input id="cSkin" type="color"></label>
+          <label>Shirt <input id="cShirt" type="color"></label>
+          <label>Pants <input id="cPants" type="color"></label>
+        </div>
+        <p class="note" id="avatarReport"></p>
+      </details>
+
+      <details open>
+        <summary>Tracking</summary>
+        <label>Smoothing <output id="smoothingOut"></output>
+          <input id="smoothing" type="range" min="0" max="1" step="0.05">
+        </label>
+        <label class="check"><input id="mirror" type="checkbox"> Mirror mode</label>
+        <label class="check"><input id="elbows" type="checkbox"> Bend at elbows and knees</label>
+        <label class="check"><input id="wrists" type="checkbox"> Wrist rotation</label>
+        <label class="check"><input id="fullBody" type="checkbox"> Full body (legs follow you)</label>
+        <label class="check"><input id="idle" type="checkbox"> Idle animation (breathing, blinking)</label>
+        <label class="check"><input id="showLandmarks" type="checkbox"> Show tracking points</label>
+        <div class="row">
+          <button id="calibrate" type="button">Calibrate</button>
+          <button id="resetCal" type="button" class="secondary">Reset</button>
+        </div>
+        <p class="note">Calibrate: sit how you normally sit, look at the screen, then press it.</p>
+      </details>
+
+      <details open>
+        <summary>Mouth</summary>
+        <label>Mouth moves with
+          <select id="mouthSource">
+            <option value="both">Camera and mic</option>
+            <option value="camera">Camera only</option>
+            <option value="mic">Mic only</option>
+          </select>
+        </label>
+        <label>Mic sensitivity <output id="micGainOut"></output>
+          <input id="micGain" type="range" min="0.2" max="4" step="0.1">
+        </label>
+        <label>Mic noise gate <output id="micThresholdOut"></output>
+          <input id="micThreshold" type="range" min="0" max="0.5" step="0.01">
+        </label>
+      </details>
+
+      <details open>
+        <summary>Camera and performance</summary>
+        <label>View
+          <select id="cameraPreset">
+            <option value="close">Close-up</option>
+            <option value="half">Half body</option>
+            <option value="full">Full body</option>
+          </select>
+        </label>
+        <label>Tracking frame rate
+          <select id="trackingFps">
+            <option value="15">15 fps (light)</option>
+            <option value="24">24 fps</option>
+            <option value="30">30 fps</option>
+            <option value="60">60 fps (heavy)</option>
+          </select>
+        </label>
+        <label>Panic button does
+          <select id="panicMode">
+            <option value="hide">Hide the avatar</option>
+            <option value="freeze">Freeze the avatar</option>
+          </select>
+        </label>
+      </details>
+
+      <p class="foot">Camera and mic stay on this PC. Settings save automatically.</p>
+    </aside>
+  </main>
+
+  <script type="module" src="/js/control.js"></script>
+</body>
+</html>
