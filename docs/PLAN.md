@@ -1,5 +1,30 @@
 # VorTuber plan
 
+VorTuber is made by Claude (Anthropic) from the project owner's design.
+
+Confirmed:
+
+- The Vortex body is R6-style: head, torso, two arms, two legs; limbs do not bend.
+- Vortex has `male.glb` and `female.glb`.
+- Shirts and pants work like classic clothing: flat images wrapped on the body.
+- Hats and accessories are 3D models, not flat images.
+- A face is one flat image on the front of the head. Eyes and mouth are not separate,
+  so animated faces need parts cut out of face images (section 6).
+- Outfit by user ID: `https://playvortex.io/api/users/<id>/outfit` returns `shirt_id`,
+  `pant_id`, `face_id`, `body_type`, six `body_colors`, `accessory_ids` and `items`
+  (id, name, type).
+- Shirt, pants and face pictures: `https://playvortex.io/api/clothing/image/<itemId>` (PNG).
+  Shirts and pants are 512×512 on Vortex's own template (see `web/js/clothing.js`); faces are
+  400×400 with a transparent background.
+- Item thumbnails: `/api/catalog/thumbnail/<itemId>`. Full catalog: `/api/catalog/init`.
+  Item types: shirt, pant, face, hat, hair, face/back/waist/neck/shoulder/front accessory.
+- No web address was found for accessory 3D models or for the body models.
+
+**Decision: personal use only for now.** Vortex's Terms of Service (6.2: no automated access
+"other than a mechanism we expressly authorize"; 19.2: no use of the Vortex name without written
+permission) mean the repository stays private and is not released until Vortex gives written
+permission.
+
 Status legend: ✅ done · 🧪 experimental · ⏳ planned · ❓ not confirmed
 
 ## 1. What it is
@@ -27,8 +52,8 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 1. Download the ZIP and unzip it ✅
 2. Double-click to start ✅
 3. Allow camera and mic ✅
-4. Type your user ID (field exists; fetching ❓)
-5. Avatar appears with the default face ✅ (built-in avatar until fetching works)
+4. Type your user ID ✅ (outfit loads; item pictures and models are placeholders)
+5. Avatar appears with the default face ✅ (built-in animated face until face images are available)
 6. Add the local link to OBS as a Browser Source ✅
 
 ## 4. Tracking and movement
@@ -36,7 +61,8 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 - Face, head, torso, arms ✅
 - Wrist rotation (avatar has no hands or fingers) ✅
 - Upper body by default, legs idle, full body optional ✅
-- Elbow and knee joints, toggle on/off; each limb is two solid blocks, no stretching ✅
+- R6-style body (head, torso, two arms, two legs): each limb is one rigid part that turns at
+  the shoulder or hip, like classic R6 animation. No elbow or knee joints, no toggle ✅
 - Smoothing slider ✅
 - Mirror mode ✅
 - Idle animation (breathing, blinking), also when tracking is lost ✅
@@ -46,7 +72,10 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 
 ## 5. Avatar and outfits ⏳ (Stage 2)
 
-- Import by user ID: everything except the face ❓
+- Import by user ID: everything except the face ✅ outfit, body colours, item list;
+  ✅ shirt and pants images; 🧪 accessories drawn as placeholders; ⏳ accessory models
+- Body colours: the order is assumed to be head, torso, left arm, right arm, left leg,
+  right leg (`BODY_COLOR_PARTS` in `web/js/outfit.js`) ❓
 - Add or remove items by item ID ❓
 - Accessories, hats and hair are shown (🧪 for `.glb` models: they follow the nearest part)
 - Only one shirt and one face at a time; everything else stacks, reorderable layers
@@ -60,7 +89,7 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 - Swappable parts: eyes, mouth (nothing gets stretched) ✅ (built-in parts)
 - Eyebrows and pupils slide ✅
 - Missing expressions fall back to the normal version ✅ (falls back to built-in part)
-- Default face loaded by item ID ❓
+- Default face loaded by item ID ✅ (shown as a still picture; cut-out parts for animation ⏳)
 - Borrow parts from marketplace faces by item ID ❓
 - Upload your own images ⏳ (renderer already accepts images per part)
 - Cut out, drag and resize parts (proportions kept) ⏳
@@ -155,15 +184,14 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 
 ## 17. Not confirmed yet
 
-- Whether avatars can be fetched by user ID (and whether Vortex allows it)
-- Whether the Vortex rig can bend at elbows and knees
-- Whether face items split cleanly into parts
+- Web addresses for accessory models and the body models (if there are any)
+- The order of `body_colors`
 
 ## 18. Still needed to continue
 
-1. `male.glb` and any other body models (kept locally in `avatars/`, never committed)
-2. A test user ID
-3. Item IDs: shirt, pants, hat, hair, two accessories
+1. `male.glb` and `female.glb` (kept locally in `avatars/`, never committed)
+2. Accessory models (hats, hair, ...) if they can be downloaded
+3. Written permission from Vortex before any public release
 4. Default face item ID
 5. Face item IDs with closed eyes, open mouth, smile
 

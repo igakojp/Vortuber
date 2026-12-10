@@ -5,7 +5,7 @@ import { Quaternion, Vector3 } from 'three';
 import { solve, solveFace, Smoother, emptyPose, P } from '../web/js/solver.js';
 
 const DOWN = new Vector3(0, -1, 0);
-const opts = { mirror: false, elbows: true, wrists: false, fullBody: false, calibration: null };
+const opts = { mirror: false, wrists: false, fullBody: false, calibration: null };
 
 // Build MediaPipe-style landmarks from avatar-space points (+x = subject's left, +y up, +z to camera).
 function mp(v, visibility = 1) { return { x: v[0], y: -v[1], z: -v[2], visibility }; }
@@ -27,38 +27,39 @@ const near = (v, e, msg) => assert.ok(v.distanceTo(new Vector3(...e)) < 1e-3, `$
 test('arms hanging down give the rest pose', () => {
   const out = solve({ pose: body(), face: null, width: 640, height: 480 }, opts);
   assert.ok(out.tracked.body && out.tracked.armL && out.tracked.armR);
-  near(dirOf(out.arms.l.upper), [0, -1, 0], 'left upper');
-  near(dirOf(out.arms.r.lower), [0, -1, 0], 'right lower');
+  near(dirOf(out.arms.l), [0, -1, 0], 'left arm');
+  near(dirOf(out.arms.r), [0, -1, 0], 'right arm');
   near(dirOf(out.torso), [0, -1, 0], 'torso');
 });
 
 test('left arm raised sideways points the avatar arm to +x', () => {
   const out = solve({ pose: body({ [P.lElbow]: [0.5, 0.5, 0], [P.lWrist]: [0.8, 0.5, 0] }), width: 640, height: 480 }, opts);
-  near(dirOf(out.arms.l.upper), [1, 0, 0], 'left upper');
-  near(dirOf(out.arms.l.lower), [0, -1, 0], 'left lower (straight)');
+  near(dirOf(out.arms.l), [1, 0, 0], 'left arm');
 });
 
-test('forearm bent towards the camera', () => {
+test('R6: a bent arm stays one rigid piece aimed from shoulder to wrist', () => {
   const out = solve({ pose: body({ [P.lWrist]: [0.2, 0.2, 0.3] }), width: 640, height: 480 }, opts);
-  near(dirOf(out.arms.l.lower), [0, 0, 1], 'left lower');
+  near(dirOf(out.arms.l), [0, -0.3, 0.3].map((n) => n / Math.hypot(0.3, 0.3)), 'left arm');
 });
 
-test('elbows off: one straight limb from shoulder to wrist', () => {
-  const out = solve({ pose: body({ [P.lWrist]: [0.2, 0.2, 0.3] }), width: 640, height: 480 }, { ...opts, elbows: false });
-  near(dirOf(out.arms.l.upper), [0, -0.3, 0.3].map((n) => n / Math.hypot(0.3, 0.3)), 'upper');
-  near(dirOf(out.arms.l.lower), [0, -1, 0], 'lower stays straight');
+test('hidden wrist: the arm is aimed at the elbow instead', () => {
+  const b = body({ [P.lElbow]: [0.5, 0.5, 0] });
+  b.landmarks[0][P.lWrist].visibility = 0.1;
+  const out = solve({ pose: b, width: 640, height: 480 }, opts);
+  near(dirOf(out.arms.l), [1, 0, 0], 'left arm');
 });
 
 test('mirror mode moves the raised arm to the other side', () => {
   const out = solve({ pose: body({ [P.lElbow]: [0.5, 0.5, 0], [P.lWrist]: [0.8, 0.5, 0] }), width: 640, height: 480 },
     { ...opts, mirror: true });
-  near(dirOf(out.arms.r.upper), [-1, 0, 0], 'avatar right arm');
-  near(dirOf(out.arms.l.upper), [0, -1, 0], 'avatar left arm rests');
+  near(dirOf(out.arms.r), [-1, 0, 0], 'avatar right arm');
+  near(dirOf(out.arms.l), [0, -1, 0], 'avatar left arm rests');
 });
 
 test('arms not visible are not tracked', () => {
   const b = body();
   b.landmarks[0][P.lElbow].visibility = 0.1;
+  b.landmarks[0][P.lWrist].visibility = 0.1;
   const out = solve({ pose: b, width: 640, height: 480 }, opts);
   assert.equal(out.tracked.armL, false);
   assert.equal(out.tracked.armR, true);

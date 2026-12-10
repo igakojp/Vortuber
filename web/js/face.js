@@ -89,13 +89,26 @@ export class FaceRenderer {
     this.eyeClosedL = false;
     this.eyeClosedR = false;
     this.lastKey = '';
+    this.still = null;         // a Vortex face picture shown as is (does not animate)
   }
+
+  setStill(img) { this.still = img || null; this.lastKey = ''; }
 
   setSkin(color) { this.skin = color; this.lastKey = ''; }
   setPack(pack) { this.pack = pack || {}; this.lastKey = ''; }
 
   /** face: { blinkL, blinkR, mouth, smile, browL, browR, lookX, lookY } */
   update(face) {
+    if (this.still) {
+      if (this.lastKey === 'still') return;
+      this.lastKey = 'still';
+      const { ctx } = this;
+      ctx.clearRect(0, 0, SIZE, SIZE);
+      if (!this.transparent) { ctx.fillStyle = this.skin; ctx.fillRect(0, 0, SIZE, SIZE); }
+      ctx.drawImage(this.still, 0, 0, SIZE, SIZE);
+      this.texture.needsUpdate = true;
+      return;
+    }
     // Hysteresis so eyes do not flicker between parts.
     this.eyeClosedL = this.eyeClosedL ? face.blinkL > 0.4 : face.blinkL > 0.55;
     this.eyeClosedR = this.eyeClosedR ? face.blinkR > 0.4 : face.blinkR > 0.55;

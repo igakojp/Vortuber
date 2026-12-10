@@ -1,13 +1,15 @@
 // Turns MediaPipe results into an avatar pose.
 //
 // Avatar space (three.js): +x = the avatar's own left, +y = up,
-// +z = towards the viewer. Every limb block hangs along -y at rest.
+// +z = towards the viewer. Every limb hangs along -y at rest.
+// The avatar is R6-style: head, torso, and four rigid limbs that turn at the
+// shoulders and hips, like classic R6 animations.
 //
 // Output pose (all rotations are quaternions [x, y, z, w]):
 //   head:  head rotation in avatar space
 //   torso: torso rotation in avatar space
-//   arms.l / arms.r: { upper: relative to torso, lower: relative to upper }
-//   legs.l / legs.r: { upper: relative to hips,  lower: relative to upper }
+//   arms.l / arms.r: whole arm, relative to the torso (R6: arms do not bend)
+//   legs.l / legs.r: whole leg, relative to the hips  (R6: legs do not bend)
 //   face:  { blinkL, blinkR, mouth, smile, browL, browR, lookX, lookY }  (0..1 / -1..1)
 //   tracked: { face, body, armL, armR, legL, legR }
 
@@ -82,38 +84,29 @@ export function solveTorso(lms) {
   return quatFromBasis(xAxis, up);
 }
 
-/** Two-block limb. Returns { upper, lower } quaternions or null if not visible. */
+/**
+ * R6-style limb: one rigid block that turns at the shoulder or hip, aimed from the
+ * joint (a) to the end of the limb (c: wrist or ankle). If the end is hidden, the
+ * middle point (b: elbow or knee) is used instead. Returns a quaternion or null.
+ */
 export function solveLimb(lms, a, b, c, parentInv, opts, handIdx) {
-  if (!visible(lms, a, b)) return null;
-  const A = vec(lms[a]), B = vec(lms[b]);
-  const hasC = visible(lms, c);
-  const C = hasC ? vec(lms[c]) : null;
+  if (!visible(lms, a)) return null;
+  const end = visible(lms, c) ? c : visible(lms, b) ? b : -1;
+  if (end < 0) return null;
+  const dir = vec(lms[end]).sub(vec(lms[a])).normalize().applyQuaternion(parentInv);
+  const q = new Quaternion().setFromUnitVectors(DOWN, dir);
 
-  if (!opts.elbows && C) {
-    const dir = C.clone().sub(A).normalize().applyQuaternion(parentInv);
-    return { upper: new Quaternion().setFromUnitVectors(DOWN, dir), lower: new Quaternion() };
-  }
-  const d1 = B.clone().sub(A).normalize().applyQuaternion(parentInv);
-  const upper = new Quaternion().setFromUnitVectors(DOWN, d1);
-  const lower = new Quaternion();
-  if (C) {
-    const upperInv = upper.clone().invert();
-    const d2 = C.clone().sub(B).normalize().applyQuaternion(parentInv).applyQuaternion(upperInv);
-    lower.setFromUnitVectors(DOWN, d2);
-
-    // Wrist twist: angle of the index->pinky line around the forearm.
-    if (opts.wrists && handIdx && visible(lms, handIdx[0], handIdx[1])) {
-      const across = vec(lms[handIdx[0]]).sub(vec(lms[handIdx[1]]))
-        .applyQuaternion(parentInv).applyQuaternion(upperInv)
-        .applyQuaternion(lower.clone().invert());
-      across.y = 0;
-      if (across.lengthSq() > 1e-8) {
-        const angle = clamp(Math.atan2(across.x, across.z), -1.6, 1.6);
-        lower.multiply(qa.setFromAxisAngle(new Vector3(0, 1, 0), angle));
-      }
+  // Wrist rotation: twist the whole arm by the angle of the index->pinky line.
+  if (opts.wrists && handIdx && end === c && visible(lms, handIdx[0], handIdx[1])) {
+    const across = vec(lms[handIdx[0]]).sub(vec(lms[handIdx[1]]))
+      .applyQuaternion(parentInv).applyQuaternion(q.clone().invert());
+    across.y = 0;
+    if (across.lengthSq() > 1e-8) {
+      const angle = clamp(Math.atan2(across.x, across.z), -1.6, 1.6);
+      q.multiply(qa.setFromAxisAngle(new Vector3(0, 1, 0), angle));
     }
   }
-  return { upper, lower };
+  return q;
 }
 
 function bs(categories) {
@@ -148,7 +141,7 @@ export function solveFace(categories, mirror) {
 /**
  * Full solve.
  * @param {object} input { face: FaceLandmarkerResult|null, pose: PoseLandmarkerResult|null, width, height }
- * @param {object} opts  { mirror, elbows, wrists, fullBody, calibration }
+ * @param {object} opts  { mirror, wrists, fullBody, calibration }
  */
 export function solve(input, opts) {
   const out = emptyPose();
@@ -170,15 +163,15 @@ export function solve(input, opts) {
     const torsoInv = solveTorso(lms).invert(); // raw frame: arms relative to the real body
     const armL = solveLimb(lms, P.lShoulder, P.lElbow, P.lWrist, torsoInv, opts, [P.lIndex, P.lPinky]);
     const armR = solveLimb(lms, P.rShoulder, P.rElbow, P.rWrist, torsoInv, opts, [P.rIndex, P.rPinky]);
-    if (armL) { out.arms.l = { upper: arr(armL.upper), lower: arr(armL.lower) }; out.tracked.armL = true; }
-    if (armR) { out.arms.r = { upper: arr(armR.upper), lower: arr(armR.lower) }; out.tracked.armR = true; }
+    if (armL) { out.arms.l = arr(armL); out.tracked.armL = true; }
+    if (armR) { out.arms.r = arr(armR); out.tracked.armR = true; }
 
     if (opts.fullBody) {
       const id = new Quaternion();
       const legL = solveLimb(lms, P.lHip, P.lKnee, P.lAnkle, id, opts, null);
       const legR = solveLimb(lms, P.rHip, P.rKnee, P.rAnkle, id, opts, null);
-      if (legL) { out.legs.l = { upper: arr(legL.upper), lower: arr(legL.lower) }; out.tracked.legL = true; }
-      if (legR) { out.legs.r = { upper: arr(legR.upper), lower: arr(legR.lower) }; out.tracked.legR = true; }
+      if (legL) { out.legs.l = arr(legL); out.tracked.legL = true; }
+      if (legR) { out.legs.r = arr(legR); out.tracked.legR = true; }
     }
   }
 
@@ -208,8 +201,8 @@ export function emptyPose() {
   return {
     head: [...IDENTITY],
     torso: [...IDENTITY],
-    arms: { l: { upper: [...IDENTITY], lower: [...IDENTITY] }, r: { upper: [...IDENTITY], lower: [...IDENTITY] } },
-    legs: { l: { upper: [...IDENTITY], lower: [...IDENTITY] }, r: { upper: [...IDENTITY], lower: [...IDENTITY] } },
+    arms: { l: [...IDENTITY], r: [...IDENTITY] },
+    legs: { l: [...IDENTITY], r: [...IDENTITY] },
     face: { blinkL: 0, blinkR: 0, mouth: 0, smile: 0, browL: 0, browR: 0, lookX: 0, lookY: 0 },
     tracked: { face: false, body: false, armL: false, armR: false, legL: false, legR: false },
   };
@@ -249,8 +242,8 @@ export class Smoother {
     if (t.body) slerp(s.torso, pose.torso);
     for (const side of ['l', 'r']) {
       const key = side === 'l' ? 'L' : 'R';
-      if (t['arm' + key]) { slerp(s.arms[side].upper, pose.arms[side].upper); slerp(s.arms[side].lower, pose.arms[side].lower); }
-      if (t['leg' + key]) { slerp(s.legs[side].upper, pose.legs[side].upper); slerp(s.legs[side].lower, pose.legs[side].lower); }
+      if (t['arm' + key]) slerp(s.arms[side], pose.arms[side]);
+      if (t['leg' + key]) slerp(s.legs[side], pose.legs[side]);
     }
     s.tracked = { ...t };
     return s;
