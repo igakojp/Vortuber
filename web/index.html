@@ -45,8 +45,15 @@
         <label>User ID
           <input id="userId" type="text" inputmode="numeric" autocomplete="off" placeholder="Your Vortex user ID">
         </label>
-        <p class="note">Loading an avatar by user ID is not available yet. For now, put a <code>.glb</code>
-          model in the <code>avatars</code> folder and pick it below.</p>
+        <div class="row">
+          <button id="loadOutfit" type="button">Load outfit</button>
+          <button id="clearOutfit" type="button" class="secondary">Clear</button>
+        </div>
+        <p class="note" id="outfitStatus"></p>
+        <ul class="items" id="outfitItems"></ul>
+        <p class="note">Body colours come from your outfit. Hats, hair and other accessories show as
+          placeholder shapes, and the shirt, pants and face are listed but not drawn yet.
+          Put <code>male.glb</code> / <code>female.glb</code> in the <code>avatars</code> folder to use the real body.</p>
         <label>Model
           <select id="avatarModel"></select>
         </label>

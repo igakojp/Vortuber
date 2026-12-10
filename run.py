@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -49,6 +50,10 @@ HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
 
 MAX_BODY = 256 * 1024  # bytes; pose and settings messages are small
+
+# Official Vortex API. Only public data is read; no login, cookies or tokens are ever sent.
+VORTEX_API = "https://playvortex.io/api"
+CACHE_DIR = USER_DIR / "cache"
 
 _NPM = "https://cdn.jsdelivr.net/npm"
 _MODELS = "https://storage.googleapis.com/mediapipe-models"
@@ -210,6 +215,67 @@ HUB = Hub()
 
 
 # --------------------------------------------------------------------------
+# Vortex outfits (fetched by user ID, cached for offline use)
+# --------------------------------------------------------------------------
+
+_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+_TYPE = re.compile(r"^[a-z_]{1,32}$")
+
+
+def _int_id(v) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 < v < 10**15 else None
+
+
+def clean_outfit(data) -> dict:
+    """Keep only the known outfit fields, with checked types (the page trusts this)."""
+    if not isinstance(data, dict):
+        raise ValueError("outfit is not a JSON object")
+    items = []
+    for it in data.get("items") or []:
+        if isinstance(it, dict) and _int_id(it.get("id")) and isinstance(it.get("type"), str) \
+                and _TYPE.match(it["type"]):
+            name = it.get("name") if isinstance(it.get("name"), str) else ""
+            items.append({"id": it["id"], "name": name[:100], "type": it["type"]})
+    colors = [c for c in data.get("body_colors") or [] if isinstance(c, str) and _COLOR.match(c)]
+    body = data.get("body_type")
+    return {
+        "shirt_id": _int_id(data.get("shirt_id")),
+        "pant_id": _int_id(data.get("pant_id")),
+        "face_id": _int_id(data.get("face_id")),
+        "body_type": body if body in ("male", "female") else "male",
+        "body_colors": colors[:6],
+        "accessory_ids": [i for i in (data.get("accessory_ids") or []) if _int_id(i)][:50],
+        "items": items[:60],
+    }
+
+
+def fetch_outfit(user_id: str, api: str) -> dict:
+    """Fetch a user's outfit from Vortex; fall back to the offline cache."""
+    cache = CACHE_DIR / f"outfit-{user_id}.json"
+    try:
+        req = urllib.request.Request(
+            f"{api}/users/{user_id}/outfit",
+            headers={"User-Agent": f"{APP_NAME}/{VERSION}", "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read(MAX_BODY + 1)
+        if len(raw) > MAX_BODY:
+            raise ValueError("response too large")
+        outfit = clean_outfit(json.loads(raw))
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(outfit), encoding="utf-8")
+        return {"ok": True, "cached": False, "outfit": outfit}
+    except (OSError, ValueError) as exc:
+        if cache.is_file():
+            try:
+                outfit = clean_outfit(json.loads(cache.read_text(encoding="utf-8")))
+                return {"ok": True, "cached": True, "outfit": outfit, "error": str(exc)}
+            except ValueError:
+                pass
+        return {"ok": False, "error": str(exc)}
+
+
+# --------------------------------------------------------------------------
 # HTTP server
 # --------------------------------------------------------------------------
 
@@ -304,6 +370,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, data)
         elif path == "/api/info":
             self._json(HTTPStatus.OK, {"name": APP_NAME, "version": VERSION})
+        elif path.startswith("/api/vortex/outfit/"):
+            user_id = path[len("/api/vortex/outfit/"):]
+            if not re.fullmatch(r"[0-9]{1,15}", user_id):
+                self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "user ID must be a number"})
+            else:
+                result = fetch_outfit(user_id, self.server.vortex_api)
+                self._json(HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_GATEWAY, result)
         elif path == "/api/avatars":
             files = sorted(p.name for p in AVATAR_DIR.glob("*.glb")) if AVATAR_DIR.is_dir() else []
             rig_map = None
@@ -374,6 +447,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    vortex_api = VORTEX_API
 
     def handle_error(self, request, client_address) -> None:
         # A browser closing a connection early is normal; only report real errors.
@@ -443,6 +517,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="do not open the control window")
     parser.add_argument("--skip-download", action="store_true", help="do not download vendor files")
+    parser.add_argument("--vortex-api", default=VORTEX_API, help=argparse.SUPPRESS)  # for tests
     args = parser.parse_args()
 
     log(f"{APP_NAME} {VERSION}")
@@ -460,6 +535,7 @@ def main() -> int:
             time.sleep(10)
         return 1
 
+    server.vortex_api = args.vortex_api.rstrip("/")
     url = f"http://{HOST}:{args.port}/"
     log(f"Control window: {url}")
     log(f"OBS Browser Source URL: {url}obs")

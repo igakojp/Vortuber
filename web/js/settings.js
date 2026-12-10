@@ -3,6 +3,7 @@
 export const DEFAULT_SETTINGS = Object.freeze({
   version: 1,
   userId: '',
+  outfit: null,             // Vortex outfit loaded by user ID (checked by the server)
   avatarModel: 'builtin',   // 'builtin' block avatar, or a file name from ./avatars
   smoothing: 0.5,           // 0 = raw, 1 = very smooth
   mirror: true,
@@ -59,5 +60,5 @@ export function saveSettings(settings, delay = 250) {
 export const CAMERA_PRESETS = {
   close: { pos: [0, 4.75, 4.4], target: [0, 4.65, 0], fov: 30 },
   half:  { pos: [0, 3.9, 9.5],  target: [0, 3.7, 0],  fov: 30 },
-  full:  { pos: [0, 2.8, 13.5], target: [0, 2.6, 0],  fov: 30 },
+  full:  { pos: [0, 3.2, 15],   target: [0, 3.0, 0],  fov: 30 },
 };

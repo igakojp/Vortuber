@@ -53,9 +53,12 @@ function bindSettings() {
   $('userId').oninput = () => { settings.userId = $('userId').value.replace(/\D/g, '').slice(0, 20); $('userId').value = settings.userId; changed(); };
   for (const [id, key] of [['cSkin', 'skin'], ['cShirt', 'shirt'], ['cPants', 'pants']]) {
     $(id).value = settings.colors[key];
-    $(id).oninput = () => { settings.colors[key] = $(id).value; stage.avatar?.setColors(settings.colors); changed(); };
+    $(id).oninput = () => { settings.colors[key] = $(id).value; stage.avatar?.applyLook(settings); changed(); };
   }
   $('avatarModel').onchange = async () => { settings.avatarModel = $('avatarModel').value; changed(0); await applyAvatar(); };
+  $('loadOutfit').onclick = loadOutfit;
+  $('clearOutfit').onclick = async () => { settings.outfit = null; changed(0); await applyAvatar(); showOutfit(); };
+  $('userId').onkeydown = (e) => { if (e.key === 'Enter') loadOutfit(); };
   $('panic').onclick = togglePanic;
   $('calibrate').onclick = calibrate;
   $('resetCal').onclick = () => { settings.calibration = null; smoother.reset(); changed(0); setStatus('Calibration reset'); };
@@ -73,9 +76,52 @@ function togglePanic() {
   changed(0);
 }
 
+const TYPE_NAMES = { shirt: 'Shirt', pant: 'Pants', face: 'Face', hat: 'Hat', hair: 'Hair',
+  face_accessory: 'Face accessory', back_accessory: 'Back accessory' };
+
+function showOutfit(note) {
+  const list = $('outfitItems');
+  list.replaceChildren();
+  const o = settings.outfit;
+  if (!o) { $('outfitStatus').textContent = note || 'No outfit loaded. Type your user ID and press Load outfit.'; return; }
+  for (const it of o.items) {
+    const li = document.createElement('li');
+    const name = document.createElement('span'); name.textContent = it.name || `Item ${it.id}`;
+    const type = document.createElement('span'); type.textContent = `${TYPE_NAMES[it.type] || it.type} #${it.id}`;
+    li.append(name, type);
+    list.append(li);
+  }
+  $('outfitStatus').textContent = note || `Outfit (${o.body_type} body, ${o.items.length} items).`;
+}
+
+async function loadOutfit() {
+  const id = settings.userId;
+  if (!id) { showOutfit('Type your user ID first.'); return; }
+  $('loadOutfit').disabled = true;
+  showOutfit('Loading outfit...');
+  try {
+    const res = await (await fetch(`/api/vortex/outfit/${encodeURIComponent(id)}`)).json();
+    if (!res.ok) { showOutfit(`Could not load the outfit: ${res.error}`); return; }
+    settings.outfit = res.outfit;
+    // Use the matching body model if it is in the avatars folder.
+    const model = `${res.outfit.body_type}.glb`;
+    if ([...$('avatarModel').options].some((o) => o.value === model)) {
+      settings.avatarModel = model;
+      $('avatarModel').value = model;
+    }
+    changed(0);
+    await applyAvatar();
+    showOutfit(res.cached ? `Offline: showing the saved copy of this outfit (${res.error}).` : undefined);
+  } catch (err) {
+    showOutfit(`Could not load the outfit: ${err.message}`);
+  } finally {
+    $('loadOutfit').disabled = false;
+  }
+}
+
 async function applyAvatar() {
   const msg = await stage.setAvatar(settings, rigMap);
-  $('colorRow').hidden = settings.avatarModel !== 'builtin';
+  $('colorRow').hidden = settings.avatarModel !== 'builtin' || Boolean(settings.outfit?.body_colors?.length);
   $('avatarReport').textContent = msg || '';
 }
 
@@ -194,6 +240,7 @@ function renderLoop(now) {
 // ---------------------------------------------------------------- start
 
 bindSettings();
+showOutfit();
 await loadAvatarList();
 await applyAvatar();
 if (settings.panic !== 'off') { const mode = settings.panic; settings.panic = 'off'; settings.panicMode = mode; togglePanic(); }

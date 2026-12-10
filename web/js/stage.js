@@ -37,7 +37,7 @@ export class Stage {
   /** Loads the avatar chosen in settings (only when it changed). Returns a status string. */
   async setAvatar(settings, rigMap) {
     const key = settings.avatarModel;
-    if (key === this.avatarKey) { this.avatar?.setColors(settings.colors); return null; }
+    if (key === this.avatarKey) { this.avatar?.applyLook(settings); return null; }
     this.avatarKey = key;
     let next, status = null;
     if (key && key !== 'builtin') {
@@ -50,7 +50,8 @@ export class Stage {
         status = `Could not use ${key}: ${err.message} Showing the built-in avatar.`;
       }
     }
-    if (!next) next = new BlockAvatar(settings.colors);
+    if (!next) next = new BlockAvatar();
+    next.applyLook(settings);
     if (this.avatar) { this.scene.remove(this.avatar.root); this.avatar.dispose(); }
     this.avatar = next;
     this.scene.add(next.root);

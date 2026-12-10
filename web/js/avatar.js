@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FaceRenderer } from './face.js';
+import { partColors, accessoryItems, addAccessoryPlaceholders } from './outfit.js';
 
 const qTmp = new Quaternion();
 const qTmp2 = new Quaternion();
@@ -33,9 +34,25 @@ class RigBase {
     this.nextBlink = 2;
     this.blinkUntil = 0;
     this.breathBase = 0;
+    this.anchors = null;      // where accessories go (set by subclasses)
+    this.accessories = [];
+    this.lookKey = '';
   }
 
-  setColors() {}
+  /** Body colours (from the Vortex outfit, or manual) and accessory placeholders. */
+  applyLook(settings) {
+    const colors = partColors(settings);
+    const items = accessoryItems(settings.outfit);
+    const key = JSON.stringify([colors, items]);
+    if (key === this.lookKey) return;
+    this.lookKey = key;
+    this.setPartColors(colors, Boolean(settings.outfit?.body_colors?.length));
+    this.face.setSkin(colors.head);
+    for (const g of this.accessories) { g.parent?.remove(g); disposeTree(g); }
+    this.accessories = this.anchors ? addAccessoryPlaceholders(items, this.anchors) : [];
+  }
+
+  setPartColors() {}
 
   /**
    * pose: solved + smoothed pose (see solver.js), settings: user settings.
@@ -106,13 +123,15 @@ class RigBase {
     this.face.update(f);
   }
 
-  dispose() {
-    this.root.traverse((o) => {
-      o.geometry?.dispose?.();
-      const m = o.material;
-      (Array.isArray(m) ? m : m ? [m] : []).forEach((x) => { x.map?.dispose?.(); x.dispose?.(); });
-    });
-  }
+  dispose() { disposeTree(this.root); }
+}
+
+function disposeTree(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose?.();
+    const m = o.material;
+    (Array.isArray(m) ? m : m ? [m] : []).forEach((x) => { x.map?.dispose?.(); x.dispose?.(); });
+  });
 }
 
 function blendInto(target, idleQ, trackedArr, weight) {
@@ -126,14 +145,11 @@ function blendInto(target, idleQ, trackedArr, weight) {
 // ---------------------------------------------------------------------------
 
 export class BlockAvatar extends RigBase {
-  constructor(colors) {
+  constructor() {
     super();
-    this.mats = {
-      skin: new MeshStandardMaterial({ color: colors.skin, roughness: 0.8 }),
-      shirt: new MeshStandardMaterial({ color: colors.shirt, roughness: 0.85 }),
-      pants: new MeshStandardMaterial({ color: colors.pants, roughness: 0.85 }),
-    };
-    this.face.setSkin(colors.skin);
+    // One material per body part, so each can take its Vortex body colour.
+    this.mats = Object.fromEntries(['head', 'torso', 'armL', 'armR', 'legL', 'legR']
+      .map((k) => [k, new MeshStandardMaterial({ color: 0xcccccc, roughness: 0.8 })]));
     const faceMat = new MeshBasicMaterial({ map: this.face.texture, toneMapped: false });
     const block = (w, h, d, mat, y) => {
       const m = new Mesh(new BoxGeometry(w, h, d), mat);
@@ -148,29 +164,30 @@ export class BlockAvatar extends RigBase {
     const hips = pivot('hips', this.root, 0, 2);
     // Legs: one rigid block each. R6 hip joint: outer top edge of the leg.
     for (const [S, s] of [['L', 1], ['R', -1]]) {
-      const leg = block(0.98, 2, 0.98, this.mats.pants, -1);
+      const leg = block(0.98, 2, 0.98, this.mats['leg' + S], -1);
       leg.position.x = -s * 0.5;
       pivot('leg' + S, hips, s * 1, 0).add(leg);
     }
     const torso = pivot('torso', hips, 0, 0);
-    torso.add(block(2, 2, 1, this.mats.shirt, 1));
+    torso.add(block(2, 2, 1, this.mats.torso, 1));
     const head = pivot('head', torso, 0, 2);
-    const headMats = [this.mats.skin, this.mats.skin, this.mats.skin, this.mats.skin, faceMat, this.mats.skin];
-    head.add(block(1.25, 1.25, 1.25, headMats, 0.65));
+    const hm = this.mats.head;
+    head.add(block(1.25, 1.25, 1.25, [hm, hm, hm, hm, faceMat, hm], 0.65));
     // Arms: one rigid block each. R6 shoulder joint: on the arm's inner face,
     // half a stud below its top (so arms swing out from the torso like R6).
     for (const [S, s] of [['L', 1], ['R', -1]]) {
-      const arm = block(0.98, 2, 0.98, this.mats.skin, -0.5);
+      const arm = block(0.98, 2, 0.98, this.mats['arm' + S], -0.5);
       arm.position.x = s * 0.5;
       pivot('arm' + S, torso, s * 1, 1.5).add(arm);
     }
+    this.anchors = {
+      head: { pivot: head, top: new Vector3(0, 1.275, 0), front: new Vector3(0, 0.65, 0.625), size: 1.25 },
+      torso: { pivot: torso, back: new Vector3(0, 1.2, -0.5), front: new Vector3(0, 1.6, 0.5), size: 2 },
+    };
   }
 
-  setColors(colors) {
-    this.mats.skin.color = new Color(colors.skin);
-    this.mats.shirt.color = new Color(colors.shirt);
-    this.mats.pants.color = new Color(colors.pants);
-    this.face.setSkin(colors.skin);
+  setPartColors(colors) {
+    for (const [k, mat] of Object.entries(this.mats)) mat.color = new Color(colors[k]);
   }
 }
 
@@ -229,7 +246,7 @@ export class GlbAvatar extends RigBase {
       const wanted = rigMap[key] ? [norm(rigMap[key])] : DEFAULT_NAMES[key];
       let hit = null; // earlier names in the list win
       for (const name of wanted) { hit = nodes.find((n) => norm(n.name) === name); if (hit) break; }
-      if (hit) { parts[key] = hit; this.report.found.push(`${key} = ${hit.name}`); } else this.report.missing.push(key);
+      if (hit) { parts[key] = hit; this.report.found.push(`${key} = ${hit.name}`); } else if (key !== 'hips') this.report.missing.push(key); // R6 has no hips part
     }
     if (!parts.torso || !parts.head) {
       throw new Error(`Could not find the head and torso in this model. Missing: ${this.report.missing.join(', ')}. ` +
@@ -264,6 +281,37 @@ export class GlbAvatar extends RigBase {
     }
     this.breathBase = this.pivots.torso.position.y;
 
+    // Meshes of each body part, with their own material copies for body colours.
+    this.partMeshes = {};
+    for (const key of ['head', 'torso', 'armL', 'armR', 'legL', 'legR']) {
+      const list = [];
+      parts[key]?.traverse((o) => {
+        if (!o.isMesh) return;
+        o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+        o.userData.baseColors = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => m.color?.clone());
+        list.push(o);
+      });
+      this.partMeshes[key] = list;
+    }
+
+    // Where accessory placeholders go.
+    const local = (pivot, x, y, z) => pivot.worldToLocal(new Vector3(x, y, z));
+    const hb0 = boxes.head, tb = boxes.torso;
+    const hc = hb0.getCenter(new Vector3()), tc = tb.getCenter(new Vector3());
+    this.root.updateMatrixWorld(true);
+    this.anchors = {
+      head: {
+        pivot: this.pivots.head, size: hb0.max.x - hb0.min.x,
+        top: local(this.pivots.head, hc.x, hb0.max.y, hc.z),
+        front: local(this.pivots.head, hc.x, hc.y, hb0.max.z),
+      },
+      torso: {
+        pivot: this.pivots.torso, size: tb.max.x - tb.min.x,
+        back: local(this.pivots.torso, tc.x, tc.y + (tb.max.y - tb.min.y) * 0.1, tb.min.z),
+        front: local(this.pivots.torso, tc.x, tb.max.y - (tb.max.y - tb.min.y) * 0.2, tb.max.z),
+      },
+    };
+
     // Hats, hair and accessories that are not parts: follow the nearest part.
     const partSet = new Set(Object.values(parts));
     const loose = [];
@@ -292,6 +340,20 @@ export class GlbAvatar extends RigBase {
     this.pivots.head.add(plane);
   }
 }
+
+/** Vortex body colours tint each part; without an outfit the model keeps its own colours. */
+GlbAvatar.prototype.setPartColors = function setPartColors(colors, fromOutfit) {
+  for (const [key, meshes] of Object.entries(this.partMeshes || {})) {
+    for (const mesh of meshes) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach((m, i) => {
+        if (!m.color) return;
+        if (fromOutfit && colors[key]) m.color.set(colors[key]);
+        else if (mesh.userData.baseColors?.[i]) m.color.copy(mesh.userData.baseColors[i]);
+      });
+    }
+  }
+};
 
 function isDescendant(o, ancestor) {
   for (let p = o.parent; p; p = p.parent) if (p === ancestor) return true;

@@ -10,7 +10,9 @@ Confirmed:
 - Hats and accessories are 3D models, not flat images.
 - A face is one flat image on the front of the head. Eyes and mouth are not separate,
   so animated faces need parts cut out of face images (section 6).
-- There is an official way to get avatars and items by ID (details still needed).
+- Outfit by user ID: `https://playvortex.io/api/users/<id>/outfit` returns `shirt_id`,
+  `pant_id`, `face_id`, `body_type`, six `body_colors`, `accessory_ids` and `items`
+  (id, name, type). Item pictures and models: addresses still needed.
 
 Status legend: ✅ done · 🧪 experimental · ⏳ planned · ❓ not confirmed
 
@@ -39,8 +41,8 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 1. Download the ZIP and unzip it ✅
 2. Double-click to start ✅
 3. Allow camera and mic ✅
-4. Type your user ID (field exists; fetching ❓)
-5. Avatar appears with the default face ✅ (built-in avatar until fetching works)
+4. Type your user ID ✅ (outfit loads; item pictures and models are placeholders)
+5. Avatar appears with the default face ✅ (built-in animated face until face images are available)
 6. Add the local link to OBS as a Browser Source ✅
 
 ## 4. Tracking and movement
@@ -59,7 +61,10 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 
 ## 5. Avatar and outfits ⏳ (Stage 2)
 
-- Import by user ID: everything except the face ❓
+- Import by user ID: everything except the face ✅ outfit, body colours, item list;
+  🧪 accessories drawn as placeholders; ⏳ shirt/pants images, accessory models
+- Body colours: the order is assumed to be head, torso, left arm, right arm, left leg,
+  right leg (`BODY_COLOR_PARTS` in `web/js/outfit.js`) ❓
 - Add or remove items by item ID ❓
 - Accessories, hats and hair are shown (🧪 for `.glb` models: they follow the nearest part)
 - Only one shirt and one face at a time; everything else stacks, reorderable layers
@@ -168,14 +173,13 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 
 ## 17. Not confirmed yet
 
-- The exact web addresses for fetching an avatar by user ID and an item by item ID,
-  and what they return
+- Web addresses for item pictures (shirt, pants, face) and accessory models by item ID
+- The order of `body_colors`
 
 ## 18. Still needed to continue
 
 1. `male.glb` and `female.glb` (kept locally in `avatars/`, never committed)
-2. A test user ID
-3. Item IDs: shirt, pants, hat, hair, two accessories
+2. Addresses for item files by item ID (shirt/pants images, face images, accessory models)
 4. Default face item ID
 5. Face item IDs with closed eyes, open mouth, smile
 

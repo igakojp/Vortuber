@@ -9,14 +9,16 @@ your avatar in real time, and you show it in OBS. Everything runs on your own PC
 Camera + mic  ->  tracking (MediaPipe, in the browser)  ->  3D avatar (three.js)  ->  OBS Browser Source
 ```
 
-> **Status: early development (Stage 1).** Tracking, the built-in block avatar and the OBS
-> output work. Loading your Vortex avatar by user ID is **not available yet**; you can load a
-> `.glb` model from the `avatars` folder instead (experimental). See the [plan](docs/PLAN.md).
+> **Status: early development (Stage 1).** Tracking, the OBS output and loading your outfit by
+> Vortex user ID work. Body colours are applied; hats, hair and accessories show as placeholder
+> shapes, and the shirt, pants and face are not drawn yet. See the [plan](docs/PLAN.md).
 
 ## Privacy
 
 - Camera and microphone data stay on your PC. Tracking runs inside the VorTuber window.
 - The local server only listens on `127.0.0.1`, so other devices cannot connect to it.
+- The only outside request is reading your public outfit from `playvortex.io` by user ID.
+  No login, cookies or tokens are used.
 - Only pose numbers (angles, blink, mouth) are passed from the VorTuber window to the OBS page.
 - No video, audio or pictures are saved. Settings and calibration are saved in `user-data/`.
 - VorTuber never asks for, and the code never contains, passwords, login cookies or tokens.
@@ -31,7 +33,7 @@ tick "Add python.exe to PATH") and Microsoft Edge or Google Chrome.
    The first start downloads the tracking libraries (about 25 MB) into `vendor/`.
    Every file is checked against a fixed SHA-256 hash. After that, VorTuber works offline.
 3. The VorTuber window opens. Allow the camera and microphone.
-4. Your avatar appears with the default face. Sit normally and press **Calibrate**.
+4. Type your Vortex user ID and press **Load outfit**. Sit normally and press **Calibrate**.
 5. In OBS: **Sources > + > Browser**, URL `http://127.0.0.1:8787/obs`,
    width 1920, height 1080. The background is already transparent.
 
@@ -56,7 +58,10 @@ Keep the black launcher window open while you stream; closing it stops VorTuber.
 - Idle animation (breathing, blinking) that also takes over when tracking is lost
 - Calibration, smoothing, mirror mode, camera views (close-up, half body, full body)
 - Transparent OBS Browser Source page, panic button, auto-saved settings
-- Experimental `.glb` avatars (Vortex `male.glb` / `female.glb`) from the `avatars` folder (see [avatars/README.md](avatars/README.md))
+- Outfit by Vortex user ID (from the official `playvortex.io/api/users/<id>/outfit`), with an
+  offline copy: body colours, item list, placeholder shapes for hats, hair and accessories
+- Experimental `.glb` avatars (Vortex `male.glb` / `female.glb`) from the `avatars` folder;
+  the one matching the outfit's body type is picked automatically (see [avatars/README.md](avatars/README.md))
 
 Outfits, face editor, hotkeys, face learning, props, phone remote and the rest are planned;
 see the [build order](docs/PLAN.md#15-build-order).
@@ -79,8 +84,8 @@ user-data/          your settings and calibration (never committed)
 ## Development
 
 ```bash
-npm install   # only needed for the tests
-npm test
+npm install   # only needed for the JavaScript tests
+npm test      # JavaScript and Python tests
 ```
 
 ```bash
