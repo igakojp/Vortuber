@@ -15,6 +15,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FaceRenderer } from './face.js';
 import { partColors, accessoryItems, addAccessoryPlaceholders } from './outfit.js';
+import { applyTemplateUVs, loadItemImage, clothingTexture, PART_CLOTHES } from './clothing.js';
 
 const qTmp = new Quaternion();
 const qTmp2 = new Quaternion();
@@ -39,20 +40,42 @@ class RigBase {
     this.lookKey = '';
   }
 
-  /** Body colours (from the Vortex outfit, or manual) and accessory placeholders. */
+  /**
+   * Body colours, shirt and pants, the face picture, and accessory placeholders,
+   * from the Vortex outfit (or the manual colours when there is none).
+   */
   applyLook(settings) {
+    const o = settings.outfit;
     const colors = partColors(settings);
-    const items = accessoryItems(settings.outfit);
-    const key = JSON.stringify([colors, items]);
+    const items = accessoryItems(o);
+    const shirtId = o?.shirt_id || null, pantsId = o?.pant_id || null;
+    const faceId = settings.faceMode === 'vortex' ? o?.face_id || null : null;
+    const key = JSON.stringify([colors, items, shirtId, pantsId, faceId]);
     if (key === this.lookKey) return;
     this.lookKey = key;
-    this.setPartColors(colors, Boolean(settings.outfit?.body_colors?.length));
+
+    this.setPartColors(colors, Boolean(o?.body_colors?.length));
     this.face.setSkin(colors.head);
     for (const g of this.accessories) { g.parent?.remove(g); disposeTree(g); }
     this.accessories = this.anchors ? addAccessoryPlaceholders(items, this.anchors) : [];
+
+    // Pictures load in the background; a newer look cancels an older one.
+    if (shirtId || pantsId) {
+      Promise.all([loadItemImage(shirtId), loadItemImage(pantsId)]).then(([shirt, pants]) => {
+        if (this.lookKey !== key || (!shirt && !pants)) return;
+        const tex = Object.fromEntries(Object.keys(PART_CLOTHES)
+          .map((part) => [part, clothingTexture(part, colors[part], shirt, pants)]));
+        this.setPartTextures(tex);
+      });
+    } else {
+      this.setPartTextures(null);
+    }
+    this.face.setStill(null);
+    if (faceId) loadItemImage(faceId).then((img) => { if (this.lookKey === key) this.face.setStill(img); });
   }
 
   setPartColors() {}
+  setPartTextures() {}
 
   /**
    * pose: solved + smoothed pose (see solver.js), settings: user settings.
@@ -165,11 +188,14 @@ export class BlockAvatar extends RigBase {
     // Legs: one rigid block each. R6 hip joint: outer top edge of the leg.
     for (const [S, s] of [['L', 1], ['R', -1]]) {
       const leg = block(0.98, 2, 0.98, this.mats['leg' + S], -1);
+      applyTemplateUVs(leg.geometry, 'limb' + S);
       leg.position.x = -s * 0.5;
       pivot('leg' + S, hips, s * 1, 0).add(leg);
     }
     const torso = pivot('torso', hips, 0, 0);
-    torso.add(block(2, 2, 1, this.mats.torso, 1));
+    const torsoBlock = block(2, 2, 1, this.mats.torso, 1);
+    applyTemplateUVs(torsoBlock.geometry, 'torso');
+    torso.add(torsoBlock);
     const head = pivot('head', torso, 0, 2);
     const hm = this.mats.head;
     head.add(block(1.25, 1.25, 1.25, [hm, hm, hm, hm, faceMat, hm], 0.65));
@@ -177,6 +203,7 @@ export class BlockAvatar extends RigBase {
     // half a stud below its top (so arms swing out from the torso like R6).
     for (const [S, s] of [['L', 1], ['R', -1]]) {
       const arm = block(0.98, 2, 0.98, this.mats['arm' + S], -0.5);
+      applyTemplateUVs(arm.geometry, 'limb' + S);
       arm.position.x = s * 0.5;
       pivot('arm' + S, torso, s * 1, 1.5).add(arm);
     }
@@ -187,7 +214,19 @@ export class BlockAvatar extends RigBase {
   }
 
   setPartColors(colors) {
+    this.colors = colors;
     for (const [k, mat] of Object.entries(this.mats)) mat.color = new Color(colors[k]);
+  }
+
+  /** Shirt/pants textures per part (null: plain body colours). */
+  setPartTextures(textures) {
+    for (const [k, mat] of Object.entries(this.mats)) {
+      if (k === 'head') continue;
+      mat.map?.dispose();
+      mat.map = textures?.[k] || null;
+      mat.color = new Color(mat.map ? '#ffffff' : this.colors?.[k] || '#cccccc'); // colour is in the texture
+      mat.needsUpdate = true;
+    }
   }
 }
 
@@ -289,6 +328,7 @@ export class GlbAvatar extends RigBase {
         if (!o.isMesh) return;
         o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
         o.userData.baseColors = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => m.color?.clone());
+        o.userData.baseMaps = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => m.map || null);
         list.push(o);
       });
       this.partMeshes[key] = list;
@@ -350,6 +390,24 @@ GlbAvatar.prototype.setPartColors = function setPartColors(colors, fromOutfit) {
         if (!m.color) return;
         if (fromOutfit && colors[key]) m.color.set(colors[key]);
         else if (mesh.userData.baseColors?.[i]) m.color.copy(mesh.userData.baseColors[i]);
+      });
+    }
+  }
+};
+
+/**
+ * Shirt/pants textures. This assumes the model's UVs follow the Vortex clothing
+ * template (to be checked with the real male.glb / female.glb).
+ */
+GlbAvatar.prototype.setPartTextures = function setPartTextures(textures) {
+  for (const [key, meshes] of Object.entries(this.partMeshes || {})) {
+    if (key === 'head') continue;
+    for (const mesh of meshes) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach((m, i) => {
+        if (textures?.[key]) { m.map = textures[key]; m.color?.set('#ffffff'); }
+        else m.map = mesh.userData.baseMaps?.[i] || null;
+        m.needsUpdate = true;
       });
     }
   }

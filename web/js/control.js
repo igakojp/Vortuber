@@ -33,7 +33,7 @@ $('copyObs').onclick = async () => {
 function bindSettings() {
   const checks = ['mirror', 'wrists', 'fullBody', 'idle', 'showLandmarks'];
   const ranges = ['smoothing', 'micGain', 'micThreshold'];
-  const selects = ['mouthSource', 'cameraPreset', 'panicMode'];
+  const selects = ['mouthSource', 'cameraPreset', 'panicMode', 'faceMode'];
   for (const k of checks) {
     $(k).checked = settings[k];
     $(k).onchange = () => { settings[k] = $(k).checked; if (k === 'mirror') smoother.reset(); changed(); };
@@ -45,7 +45,7 @@ function bindSettings() {
   }
   for (const k of selects) {
     $(k).value = settings[k];
-    $(k).onchange = () => { settings[k] = $(k).value; changed(); };
+    $(k).onchange = () => { settings[k] = $(k).value; if (k === 'faceMode') stage.avatar?.applyLook(settings); changed(); };
   }
   $('trackingFps').value = String(settings.trackingFps);
   $('trackingFps').onchange = () => { settings.trackingFps = parseInt($('trackingFps').value, 10); ticker.setFps(settings.trackingFps); changed(); };

@@ -9,15 +9,20 @@ your avatar in real time, and you show it in OBS. Everything runs on your own PC
 Camera + mic  ->  tracking (MediaPipe, in the browser)  ->  3D avatar (three.js)  ->  OBS Browser Source
 ```
 
-> **Status: early development (Stage 1).** Tracking, the OBS output and loading your outfit by
-> Vortex user ID work. Body colours are applied; hats, hair and accessories show as placeholder
-> shapes, and the shirt, pants and face are not drawn yet. See the [plan](docs/PLAN.md).
+> **Status: early development (Stage 1), personal use only.** Tracking, the OBS output and
+> loading your outfit by Vortex user ID work: body colours, shirt, pants and face. Hats, hair and
+> accessories show as placeholder shapes. See the [plan](docs/PLAN.md).
+
+> **Not for public release yet.** The Vortex Terms of Service (sections 6.2 and 19.2) do not
+> allow automated access to the platform or use of the Vortex name without Vortex's permission.
+> This repository stays private until Vortex gives written permission.
 
 ## Privacy
 
 - Camera and microphone data stay on your PC. Tracking runs inside the VorTuber window.
 - The local server only listens on `127.0.0.1`, so other devices cannot connect to it.
-- The only outside request is reading your public outfit from `playvortex.io` by user ID.
+- The only outside requests read your public outfit and its shirt, pants and face pictures from
+  `playvortex.io`. They are saved in `user-data/cache` so they work offline.
   No login, cookies or tokens are used.
 - Only pose numbers (angles, blink, mouth) are passed from the VorTuber window to the OBS page.
 - No video, audio or pictures are saved. Settings and calibration are saved in `user-data/`.
@@ -58,8 +63,10 @@ Keep the black launcher window open while you stream; closing it stops VorTuber.
 - Idle animation (breathing, blinking) that also takes over when tracking is lost
 - Calibration, smoothing, mirror mode, camera views (close-up, half body, full body)
 - Transparent OBS Browser Source page, panic button, auto-saved settings
-- Outfit by Vortex user ID (from the official `playvortex.io/api/users/<id>/outfit`), with an
-  offline copy: body colours, item list, placeholder shapes for hats, hair and accessories
+- Outfit by Vortex user ID (from `playvortex.io/api/users/<id>/outfit`), with an offline copy:
+  body colours, shirt and pants wrapped on the body, item list, placeholder shapes for hats,
+  hair and accessories
+- Face: the built-in animated face (blinks and talks), or your Vortex face picture (still)
 - Experimental `.glb` avatars (Vortex `male.glb` / `female.glb`) from the `avatars` folder;
   the one matching the outfit's body type is picked automatically (see [avatars/README.md](avatars/README.md))
 

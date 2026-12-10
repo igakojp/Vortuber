@@ -49,10 +49,16 @@
           <button id="loadOutfit" type="button">Load outfit</button>
           <button id="clearOutfit" type="button" class="secondary">Clear</button>
         </div>
+        <label>Face
+          <select id="faceMode">
+            <option value="animated">Animated face (blinks and talks)</option>
+            <option value="vortex">My Vortex face (still picture)</option>
+          </select>
+        </label>
         <p class="note" id="outfitStatus"></p>
         <ul class="items" id="outfitItems"></ul>
-        <p class="note">Body colours come from your outfit. Hats, hair and other accessories show as
-          placeholder shapes, and the shirt, pants and face are listed but not drawn yet.
+        <p class="note">Your body colours, shirt, pants and face come from your outfit. Hats, hair
+          and other accessories show as placeholder shapes for now.
           Put <code>male.glb</code> / <code>female.glb</code> in the <code>avatars</code> folder to use the real body.</p>
         <label>Model
           <select id="avatarModel"></select>

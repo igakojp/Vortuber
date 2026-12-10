@@ -12,7 +12,18 @@ Confirmed:
   so animated faces need parts cut out of face images (section 6).
 - Outfit by user ID: `https://playvortex.io/api/users/<id>/outfit` returns `shirt_id`,
   `pant_id`, `face_id`, `body_type`, six `body_colors`, `accessory_ids` and `items`
-  (id, name, type). Item pictures and models: addresses still needed.
+  (id, name, type).
+- Shirt, pants and face pictures: `https://playvortex.io/api/clothing/image/<itemId>` (PNG).
+  Shirts and pants are 512×512 on Vortex's own template (see `web/js/clothing.js`); faces are
+  400×400 with a transparent background.
+- Item thumbnails: `/api/catalog/thumbnail/<itemId>`. Full catalog: `/api/catalog/init`.
+  Item types: shirt, pant, face, hat, hair, face/back/waist/neck/shoulder/front accessory.
+- No web address was found for accessory 3D models or for the body models.
+
+**Decision: personal use only for now.** Vortex's Terms of Service (6.2: no automated access
+"other than a mechanism we expressly authorize"; 19.2: no use of the Vortex name without written
+permission) mean the repository stays private and is not released until Vortex gives written
+permission.
 
 Status legend: ✅ done · 🧪 experimental · ⏳ planned · ❓ not confirmed
 
@@ -62,7 +73,7 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 ## 5. Avatar and outfits ⏳ (Stage 2)
 
 - Import by user ID: everything except the face ✅ outfit, body colours, item list;
-  🧪 accessories drawn as placeholders; ⏳ shirt/pants images, accessory models
+  ✅ shirt and pants images; 🧪 accessories drawn as placeholders; ⏳ accessory models
 - Body colours: the order is assumed to be head, torso, left arm, right arm, left leg,
   right leg (`BODY_COLOR_PARTS` in `web/js/outfit.js`) ❓
 - Add or remove items by item ID ❓
@@ -78,7 +89,7 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 - Swappable parts: eyes, mouth (nothing gets stretched) ✅ (built-in parts)
 - Eyebrows and pupils slide ✅
 - Missing expressions fall back to the normal version ✅ (falls back to built-in part)
-- Default face loaded by item ID ❓
+- Default face loaded by item ID ✅ (shown as a still picture; cut-out parts for animation ⏳)
 - Borrow parts from marketplace faces by item ID ❓
 - Upload your own images ⏳ (renderer already accepts images per part)
 - Cut out, drag and resize parts (proportions kept) ⏳
@@ -173,13 +184,14 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 
 ## 17. Not confirmed yet
 
-- Web addresses for item pictures (shirt, pants, face) and accessory models by item ID
+- Web addresses for accessory models and the body models (if there are any)
 - The order of `body_colors`
 
 ## 18. Still needed to continue
 
 1. `male.glb` and `female.glb` (kept locally in `avatars/`, never committed)
-2. Addresses for item files by item ID (shirt/pants images, face images, accessory models)
+2. Accessory models (hats, hair, ...) if they can be downloaded
+3. Written permission from Vortex before any public release
 4. Default face item ID
 5. Face item IDs with closed eyes, open mouth, smile
 

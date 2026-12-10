@@ -15,10 +15,19 @@ import run  # noqa: E402
 SAMPLE = json.loads((ROOT / "tests" / "fixtures" / "outfit-1.json").read_text())
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
+
+
 class FakeVortex(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/users/1/outfit":
             body = json.dumps(SAMPLE).encode()
+            self.send_response(200)
+        elif self.path == "/clothing/image/1100":
+            body = PNG
+            self.send_response(200)
+        elif self.path == "/clothing/image/666":
+            body = b"<html>not a png</html>"
             self.send_response(200)
         else:
             body = b'{"error":"not found"}'
@@ -75,6 +84,17 @@ class OutfitTests(unittest.TestCase):
 
     def test_unknown_user_without_cache_fails(self):
         self.assertFalse(run.fetch_outfit("2", self.api)["ok"])
+
+
+class ImageTests(OutfitTests):
+    def test_image_is_fetched_checked_and_cached(self):
+        self.assertEqual(run.fetch_item_image("1100", self.api), PNG)
+        # Offline: served from the cache.
+        self.assertEqual(run.fetch_item_image("1100", "http://127.0.0.1:9"), PNG)
+
+    def test_non_png_and_missing_are_refused(self):
+        self.assertIsNone(run.fetch_item_image("666", self.api))
+        self.assertIsNone(run.fetch_item_image("404", self.api))
 
 
 if __name__ == "__main__":

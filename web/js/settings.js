@@ -3,6 +3,7 @@
 export const DEFAULT_SETTINGS = Object.freeze({
   version: 1,
   userId: '',
+  faceMode: 'animated',     // 'animated' (built-in moving face) | 'vortex' (the outfit's face picture, still)
   outfit: null,             // Vortex outfit loaded by user ID (checked by the server)
   avatarModel: 'builtin',   // 'builtin' block avatar, or a file name from ./avatars
   smoothing: 0.5,           // 0 = raw, 1 = very smooth

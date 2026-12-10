@@ -275,6 +275,33 @@ def fetch_outfit(user_id: str, api: str) -> dict:
         return {"ok": False, "error": str(exc)}
 
 
+MAX_IMAGE = 4 * 1024 * 1024
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def fetch_item_image(item_id: str, api: str) -> bytes | None:
+    """Shirt, pants or face picture for an item ID (PNG), cached for offline use."""
+    cache = CACHE_DIR / "items" / f"{item_id}.png"
+    if cache.is_file():
+        return cache.read_bytes()
+    try:
+        req = urllib.request.Request(
+            f"{api}/clothing/image/{item_id}",
+            headers={"User-Agent": f"{APP_NAME}/{VERSION}", "Accept": "image/png"},
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = resp.read(MAX_IMAGE + 1)
+    except OSError:
+        return None
+    if len(data) > MAX_IMAGE or not data.startswith(PNG_MAGIC):
+        return None
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cache.with_suffix(".part")
+    tmp.write_bytes(data)
+    os.replace(tmp, cache)
+    return data
+
+
 # --------------------------------------------------------------------------
 # HTTP server
 # --------------------------------------------------------------------------
@@ -377,6 +404,14 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 result = fetch_outfit(user_id, self.server.vortex_api)
                 self._json(HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_GATEWAY, result)
+        elif path.startswith("/api/vortex/image/"):
+            item_id = path[len("/api/vortex/image/"):]
+            data = fetch_item_image(item_id, self.server.vortex_api) \
+                if re.fullmatch(r"[0-9]{1,15}", item_id) else None
+            if data is None:
+                self._send(HTTPStatus.NOT_FOUND, b"No image", "text/plain")
+            else:
+                self._send(HTTPStatus.OK, data, "image/png")
         elif path == "/api/avatars":
             files = sorted(p.name for p in AVATAR_DIR.glob("*.glb")) if AVATAR_DIR.is_dir() else []
             rig_map = None
