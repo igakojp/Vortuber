@@ -1,5 +1,10 @@
 # VorTuber plan
 
+VorTuber is made by Claude (Anthropic) from the project owner's design.
+
+Confirmed: the Vortex body is R6-style (head, torso, two arms, two legs, limbs do not bend),
+and Vortex has `male.glb` and `female.glb`.
+
 Status legend: ✅ done · 🧪 experimental · ⏳ planned · ❓ not confirmed
 
 ## 1. What it is
@@ -36,7 +41,8 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 - Face, head, torso, arms ✅
 - Wrist rotation (avatar has no hands or fingers) ✅
 - Upper body by default, legs idle, full body optional ✅
-- Elbow and knee joints, toggle on/off; each limb is two solid blocks, no stretching ✅
+- R6-style body (head, torso, two arms, two legs): each limb is one rigid part that turns at
+  the shoulder or hip, like classic R6 animation. No elbow or knee joints, no toggle ✅
 - Smoothing slider ✅
 - Mirror mode ✅
 - Idle animation (breathing, blinking), also when tracking is lost ✅
@@ -156,12 +162,11 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 ## 17. Not confirmed yet
 
 - Whether avatars can be fetched by user ID (and whether Vortex allows it)
-- Whether the Vortex rig can bend at elbows and knees
 - Whether face items split cleanly into parts
 
 ## 18. Still needed to continue
 
-1. `male.glb` and any other body models (kept locally in `avatars/`, never committed)
+1. `male.glb` and `female.glb` (kept locally in `avatars/`, never committed)
 2. A test user ID
 3. Item IDs: shirt, pants, hat, hair, two accessories
 4. Default face item ID

@@ -8,21 +8,21 @@ Do not commit Vortex files to the repository.
 
 ## How a model is used (experimental)
 
-VorTuber looks for these parts by node name (case and `_`/`-`/spaces ignored):
+Vortex bodies are R6-style, like `male.glb` and `female.glb`: a head, a torso, two arms and
+two legs. VorTuber finds the parts by node name (case and `_`/`-`/spaces ignored):
 
-| Part        | Names it tries                                          |
-|-------------|---------------------------------------------------------|
-| head        | `Head`                                                  |
-| torso       | `UpperTorso`, `Torso`, `Chest`, `Body`                  |
-| hips        | `LowerTorso`, `Hips`, `Pelvis`                          |
-| upperArmL/R | `LeftUpperArm`, `LeftArm`, `LArm`, ... / `Right...`      |
-| lowerArmL/R | `LeftLowerArm`, `LeftForearm`, ... / `Right...`          |
-| upperLegL/R | `LeftUpperLeg`, `LeftLeg`, `LLeg`, ... / `Right...`      |
-| lowerLegL/R | `LeftLowerLeg`, `LeftShin`, ... / `Right...`             |
+| Part  | Names it tries                         |
+|-------|----------------------------------------|
+| head  | `Head`                                 |
+| torso | `Torso`, `UpperTorso`, `Chest`         |
+| armL  | `Left Arm`, `LArm`, `LeftUpperArm`     |
+| armR  | `Right Arm`, `RArm`, `RightUpperArm`   |
+| legL  | `Left Leg`, `LLeg`, `LeftUpperLeg`     |
+| legR  | `Right Leg`, `RLeg`, `RightUpperLeg`   |
 
-- The **head** and **torso** are required. Everything else is optional.
-- If a lower arm or leg is missing, that limb moves as one solid block.
-- Parts turn at their top (arms, legs) or bottom (head, torso). Nothing is stretched.
+- The **head** and **torso** are required.
+- Like classic R6 animation, each arm and leg is one rigid part that turns at its top
+  (shoulder or hip). The head turns at its bottom. Nothing bends or stretches.
 - Meshes that are not one of the parts (hats, hair, accessories) follow the nearest part.
 - The model should stand with arms hanging down and face the front (+Z in glTF).
 - VorTuber draws its own face on the front of the head.

@@ -31,7 +31,7 @@ $('copyObs').onclick = async () => {
 // ---------------------------------------------------------------- settings UI
 
 function bindSettings() {
-  const checks = ['mirror', 'elbows', 'wrists', 'fullBody', 'idle', 'showLandmarks'];
+  const checks = ['mirror', 'wrists', 'fullBody', 'idle', 'showLandmarks'];
   const ranges = ['smoothing', 'micGain', 'micThreshold'];
   const selects = ['mouthSource', 'cameraPreset', 'panicMode'];
   for (const k of checks) {

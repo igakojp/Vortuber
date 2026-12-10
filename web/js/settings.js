@@ -6,7 +6,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   avatarModel: 'builtin',   // 'builtin' block avatar, or a file name from ./avatars
   smoothing: 0.5,           // 0 = raw, 1 = very smooth
   mirror: true,
-  elbows: true,             // bend at elbows and knees (two solid blocks per limb)
   wrists: true,             // wrist twist
   fullBody: false,          // legs follow tracking (otherwise idle)
   mouthSource: 'both',      // 'camera' | 'mic' | 'both'

@@ -3,6 +3,8 @@
 A free, open source VTuber app for Vortex avatars. Your webcam and microphone move
 your avatar in real time, and you show it in OBS. Everything runs on your own PC.
 
+**Made by Claude**, an AI by Anthropic, from the project owner's design and directions.
+
 ```
 Camera + mic  ->  tracking (MediaPipe, in the browser)  ->  3D avatar (three.js)  ->  OBS Browser Source
 ```
@@ -39,7 +41,6 @@ Keep the black launcher window open while you stream; closing it stops VorTuber.
 
 - **Mirror mode** (on by default) makes the avatar move like your reflection.
 - **Smoothing** removes jitter. Higher is smoother but slower to react.
-- **Bend at elbows and knees** splits each limb into two solid blocks. Turn it off for straight limbs.
 - **Panic** hides or freezes the avatar on stream (choose which in the settings).
 - If the avatar freezes when the VorTuber window is behind other windows, start it with
   `start.bat` so it opens in its own app window, which is not slowed down.
@@ -48,12 +49,14 @@ Keep the black launcher window open while you stream; closing it stops VorTuber.
 ## What works now (Stage 1)
 
 - Face: head rotation, blinking, eyebrows, pupils, mouth (camera, mic, or both)
-- Body: torso, arms with optional elbows, wrist rotation, optional full body (legs)
+- Body: torso, arms, wrist rotation, optional full body (legs). The avatar is R6-style:
+  like classic R6 animation, each arm and leg is one rigid part that turns at the shoulder
+  or hip, aimed at your wrist or ankle
 - Face parts are swapped, never stretched (eyes open/closed; mouth closed/smile/half/open)
 - Idle animation (breathing, blinking) that also takes over when tracking is lost
 - Calibration, smoothing, mirror mode, camera views (close-up, half body, full body)
 - Transparent OBS Browser Source page, panic button, auto-saved settings
-- Experimental `.glb` avatars from the `avatars` folder (see [avatars/README.md](avatars/README.md))
+- Experimental `.glb` avatars (Vortex `male.glb` / `female.glb`) from the `avatars` folder (see [avatars/README.md](avatars/README.md))
 
 Outfits, face editor, hotkeys, face learning, props, phone remote and the rest are planned;
 see the [build order](docs/PLAN.md#15-build-order).
@@ -98,4 +101,5 @@ See [SECURITY.md](SECURITY.md) for reporting security problems.
 [three.js](https://github.com/mrdoob/three.js) (MIT) and
 [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0).
 
-VorTuber is a fan-made project and is not affiliated with or endorsed by Vortex.
+VorTuber was made by Claude (Anthropic). It is a fan-made project and is not affiliated with
+or endorsed by Vortex.

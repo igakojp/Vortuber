@@ -1,13 +1,8 @@
 {
   "head": "Head",
-  "torso": "UpperTorso",
-  "hips": "LowerTorso",
-  "upperArmL": "LeftUpperArm",
-  "lowerArmL": "LeftLowerArm",
-  "upperArmR": "RightUpperArm",
-  "lowerArmR": "RightLowerArm",
-  "upperLegL": "LeftUpperLeg",
-  "lowerLegL": "LeftLowerLeg",
-  "upperLegR": "RightUpperLeg",
-  "lowerLegR": "RightLowerLeg"
+  "torso": "Torso",
+  "armL": "Left Arm",
+  "armR": "Right Arm",
+  "legL": "Left Leg",
+  "legR": "Right Leg"
 }

@@ -1,11 +1,12 @@
-// Avatars. Both kinds share one rig of pivots:
-//   root > hips > legL/legR (upper > lower)
-//        > torso > neck(head), shoulderL/shoulderR (upper > lower)
-// Every limb is two solid blocks that turn at the joint; nothing is stretched.
+// Avatars. Both kinds share one R6-style rig of pivots:
+//   root > hips > legL, legR
+//        > torso > head, armL, armR
+// Like classic R6 animation, each arm and leg is one rigid part that turns at
+// the shoulder or hip. Nothing bends inside a limb and nothing is stretched.
 //
 // BlockAvatar: built-in placeholder made of boxes.
 // GlbAvatar:   loads a .glb from ./avatars and hangs its parts on the same pivots
-//              (experimental until the real Vortex model is tested).
+//              (experimental until the real Vortex male.glb / female.glb are tested).
 
 import {
   Group, Mesh, BoxGeometry, PlaneGeometry, MeshStandardMaterial, MeshBasicMaterial,
@@ -76,20 +77,18 @@ class RigBase {
       const key = side === 'l' ? 'armL' : 'armR';
       const arm = pose?.arms?.[side];
       const swing = idle ? Math.sin(t * 0.8 + (s > 0 ? 0 : 1.3)) * 0.03 : 0;
-      const idleUpper = new Quaternion().setFromAxisAngle(Z, s * (0.08 + breath * 0.01))
+      const idleArm = new Quaternion().setFromAxisAngle(Z, s * (0.05 + breath * 0.01))
         .multiply(qTmp2.setFromAxisAngle(X, swing));
-      const idleLower = new Quaternion().setFromAxisAngle(X, -0.1); // slight forward bend
-      if (p['upperArm' + side.toUpperCase()]) blendInto(p['upperArm' + side.toUpperCase()].quaternion, idleUpper, arm?.upper, w[key]);
-      if (p['lowerArm' + side.toUpperCase()]) blendInto(p['lowerArm' + side.toUpperCase()].quaternion, idleLower, arm?.lower, w[key]);
+      const pivot = p['arm' + side.toUpperCase()];
+      if (pivot) blendInto(pivot.quaternion, idleArm, arm, w[key]);
     }
 
     // --- legs (idle unless full body tracking) ---
     for (const side of ['l', 'r']) {
       const key = side === 'l' ? 'legL' : 'legR';
       const leg = pose?.legs?.[side];
-      const S = side.toUpperCase();
-      if (p['upperLeg' + S]) blendInto(p['upperLeg' + S].quaternion, IDLE, leg?.upper, w[key]);
-      if (p['lowerLeg' + S]) blendInto(p['lowerLeg' + S].quaternion, IDLE, leg?.lower, w[key]);
+      const pivot = p['leg' + side.toUpperCase()];
+      if (pivot) blendInto(pivot.quaternion, IDLE, leg, w[key]);
     }
 
     // --- face ---
@@ -147,24 +146,23 @@ export class BlockAvatar extends RigBase {
     };
 
     const hips = pivot('hips', this.root, 0, 2);
-    // Legs: two blocks each, turning at the knee
-    for (const [S, x] of [['L', 0.5], ['R', -0.5]]) {
-      const up = pivot('upperLeg' + S, hips, x, 0);
-      up.add(block(0.96, 0.99, 0.96, this.mats.pants, -0.5));
-      const low = pivot('lowerLeg' + S, up, 0, -1);
-      low.add(block(0.96, 0.99, 0.96, this.mats.pants, -0.5));
+    // Legs: one rigid block each. R6 hip joint: outer top edge of the leg.
+    for (const [S, s] of [['L', 1], ['R', -1]]) {
+      const leg = block(0.98, 2, 0.98, this.mats.pants, -1);
+      leg.position.x = -s * 0.5;
+      pivot('leg' + S, hips, s * 1, 0).add(leg);
     }
     const torso = pivot('torso', hips, 0, 0);
     torso.add(block(2, 2, 1, this.mats.shirt, 1));
     const head = pivot('head', torso, 0, 2);
     const headMats = [this.mats.skin, this.mats.skin, this.mats.skin, this.mats.skin, faceMat, this.mats.skin];
     head.add(block(1.25, 1.25, 1.25, headMats, 0.65));
-    // Arms: shoulder at the top outer edge of the torso
-    for (const [S, x] of [['L', 1.5], ['R', -1.5]]) {
-      const up = pivot('upperArm' + S, torso, x, 1.98);
-      up.add(block(0.96, 0.99, 0.96, this.mats.shirt, -0.5));
-      const low = pivot('lowerArm' + S, up, 0, -1);
-      low.add(block(0.96, 0.99, 0.96, this.mats.skin, -0.5));
+    // Arms: one rigid block each. R6 shoulder joint: on the arm's inner face,
+    // half a stud below its top (so arms swing out from the torso like R6).
+    for (const [S, s] of [['L', 1], ['R', -1]]) {
+      const arm = block(0.98, 2, 0.98, this.mats.skin, -0.5);
+      arm.position.x = s * 0.5;
+      pivot('arm' + S, torso, s * 1, 1.5).add(arm);
     }
   }
 
@@ -184,24 +182,21 @@ export class BlockAvatar extends RigBase {
 // Override with avatars/rig-map.json, e.g. { "head": "MyHeadNode", ... }.
 const DEFAULT_NAMES = {
   head: ['head'],
-  torso: ['uppertorso', 'torso', 'chest', 'body'],
+  torso: ['torso', 'uppertorso', 'chest'],
   hips: ['lowertorso', 'hips', 'pelvis'],
-  upperArmL: ['leftupperarm', 'upperarml', 'leftarm', 'larm', 'leftshoulder'],
-  lowerArmL: ['leftlowerarm', 'lowerarml', 'leftforearm', 'forearml'],
-  upperArmR: ['rightupperarm', 'upperarmr', 'rightarm', 'rarm', 'rightshoulder'],
-  lowerArmR: ['rightlowerarm', 'lowerarmr', 'rightforearm', 'forearmr'],
-  upperLegL: ['leftupperleg', 'upperlegl', 'leftleg', 'lleg', 'leftthigh'],
-  lowerLegL: ['leftlowerleg', 'lowerlegl', 'leftshin', 'leftcalf'],
-  upperLegR: ['rightupperleg', 'upperlegr', 'rightleg', 'rleg', 'rightthigh'],
-  lowerLegR: ['rightlowerleg', 'lowerlegr', 'rightshin', 'rightcalf'],
+  armL: ['leftarm', 'larm', 'leftupperarm', 'arml'],
+  armR: ['rightarm', 'rarm', 'rightupperarm', 'armr'],
+  legL: ['leftleg', 'lleg', 'leftupperleg', 'legl'],
+  legR: ['rightleg', 'rleg', 'rightupperleg', 'legr'],
 };
-const PARENT = {
-  hips: 'root', torso: 'hips', head: 'torso',
-  upperArmL: 'torso', lowerArmL: 'upperArmL', upperArmR: 'torso', lowerArmR: 'upperArmR',
-  upperLegL: 'hips', lowerLegL: 'upperLegL', upperLegR: 'hips', lowerLegR: 'upperLegR',
+const PARENT = { hips: 'root', torso: 'hips', head: 'torso', armL: 'torso', armR: 'torso', legL: 'hips', legR: 'hips' };
+// Where the joint sits on each part's bounding box: [x, y] fraction (0 = min, 1 = max).
+// Arms and legs use the R6 joints: shoulders on the arm's inner face, a quarter of the way
+// down (half a stud on a 2-stud arm); hips on the leg's outer top edge. +x is the avatar's left.
+const JOINT = {
+  hips: [0.5, 1], torso: [0.5, 0], head: [0.5, 0],
+  armL: [0, 0.75], armR: [1, 0.75], legL: [1, 1], legR: [0, 1],
 };
-// Where the joint sits on each part's bounding box: [x, y] fraction (0.5 = middle, 1 = top)
-const JOINT = { hips: [0.5, 1], torso: [0.5, 0], head: [0.5, 0] };
 const norm = (s) => s.toLowerCase().replace(/[\s_\-.:]/g, '');
 
 export class GlbAvatar extends RigBase {
@@ -232,7 +227,8 @@ export class GlbAvatar extends RigBase {
     const parts = {};
     for (const key of Object.keys(DEFAULT_NAMES)) {
       const wanted = rigMap[key] ? [norm(rigMap[key])] : DEFAULT_NAMES[key];
-      const hit = nodes.find((n) => wanted.includes(norm(n.name)));
+      let hit = null; // earlier names in the list win
+      for (const name of wanted) { hit = nodes.find((n) => norm(n.name) === name); if (hit) break; }
       if (hit) { parts[key] = hit; this.report.found.push(`${key} = ${hit.name}`); } else this.report.missing.push(key);
     }
     if (!parts.torso || !parts.head) {
@@ -243,14 +239,13 @@ export class GlbAvatar extends RigBase {
     // Make a pivot at each joint and hang the part (with everything attached to it) from it.
     const boxes = {};
     for (const [key, node] of Object.entries(parts)) boxes[key] = new Box3().setFromObject(node);
-    const order = ['hips', 'torso', 'head', 'upperArmL', 'lowerArmL', 'upperArmR', 'lowerArmR',
-      'upperLegL', 'lowerLegL', 'upperLegR', 'lowerLegR'];
+    const order = ['hips', 'torso', 'head', 'armL', 'armR', 'legL', 'legR'];
     this.pivots.root = this.root;
     for (const key of order) {
       const node = parts[key];
       if (!node) continue;
       const b = boxes[key];
-      const [fx, fy] = JOINT[key] || [0.5, 1]; // limbs turn at the top
+      const [fx, fy] = JOINT[key];
       const joint = new Vector3(
         b.min.x + (b.max.x - b.min.x) * fx,
         b.min.y + (b.max.y - b.min.y) * fy,
@@ -267,8 +262,6 @@ export class GlbAvatar extends RigBase {
       pivot.attach(node); // keeps the part exactly where it was
       this.pivots[key] = pivot;
     }
-    if (!this.pivots.lowerArmL && this.pivots.upperArmL) this.report.missing.push('(left arm will not bend)');
-    if (!this.pivots.lowerArmR && this.pivots.upperArmR) this.report.missing.push('(right arm will not bend)');
     this.breathBase = this.pivots.torso.position.y;
 
     // Hats, hair and accessories that are not parts: follow the nearest part.
