@@ -2,8 +2,15 @@
 
 VorTuber is made by Claude (Anthropic) from the project owner's design.
 
-Confirmed: the Vortex body is R6-style (head, torso, two arms, two legs, limbs do not bend),
-and Vortex has `male.glb` and `female.glb`.
+Confirmed:
+
+- The Vortex body is R6-style: head, torso, two arms, two legs; limbs do not bend.
+- Vortex has `male.glb` and `female.glb`.
+- Shirts and pants work like classic clothing: flat images wrapped on the body.
+- Hats and accessories are 3D models, not flat images.
+- A face is one flat image on the front of the head. Eyes and mouth are not separate,
+  so animated faces need parts cut out of face images (section 6).
+- There is an official way to get avatars and items by ID (details still needed).
 
 Status legend: ✅ done · 🧪 experimental · ⏳ planned · ❓ not confirmed
 
@@ -161,8 +168,8 @@ Flow: camera + mic → tracking → 3D avatar → OBS Browser Source
 
 ## 17. Not confirmed yet
 
-- Whether avatars can be fetched by user ID (and whether Vortex allows it)
-- Whether face items split cleanly into parts
+- The exact web addresses for fetching an avatar by user ID and an item by item ID,
+  and what they return
 
 ## 18. Still needed to continue
 
