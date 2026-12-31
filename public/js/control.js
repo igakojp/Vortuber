@@ -400,6 +400,17 @@ $('settingsFile').addEventListener('change', async () => {
   } catch { $('fileMsg').textContent = "That isn't a VorTuber settings file."; }
 });
 
+// ---------- Updates: the app says which version runs, and whether there is a newer one ----------
+window.showUpdate = ({ state, version }) => {
+  $('updateMsg').hidden = state !== 'new';
+  $('updateNow').hidden = state !== 'new';
+  $('updateCheck').hidden = state === 'new';
+  $('updateCheck').disabled = state === 'checking';
+  $('versionMsg').textContent = `Version ${version}. ${{ checking: 'Looking for a newer one…', new: 'There is a newer one.', same: 'This is the newest one.', failed: "Couldn't reach GitHub to look for a newer one." }[state]}`;
+};
+for (const id of ['updateNow', 'updateHere']) $(id).onclick = () => window.open('vortuber:update');
+$('updateCheck').onclick = () => window.open('vortuber:check');
+
 function syncMirror() { document.querySelector('.cam').classList.toggle('mirrored', S.mirror); }
 syncMirror();
 

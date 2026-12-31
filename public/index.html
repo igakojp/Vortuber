@@ -48,6 +48,11 @@
     </div>
     <p class="note">Keeps a copy of your settings and expressions, or moves them to another PC.</p>
     <p id="fileMsg" class="note bad"></p>
+
+    <h3>Updates</h3>
+    <p id="versionMsg" class="note"></p>
+    <button id="updateCheck" class="wide">Check for updates</button>
+    <button id="updateNow" class="wide" hidden>Restart and update</button>
   </section>
 
   <section id="page-voice" role="tabpanel" aria-labelledby="tab-voice">
@@ -316,6 +321,7 @@
   </div>
   <div class="bottom">
     <div class="messages" aria-live="polite">
+      <p id="updateMsg" class="note" hidden>A new version is ready. <button id="updateHere" class="link">Restart and update</button></p>
       <p id="camMsg" class="note"></p>
       <p id="micMsg" class="note"></p>
       <p id="keyMsg" class="note"></p>

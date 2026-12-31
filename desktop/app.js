@@ -1,7 +1,8 @@
 // The desktop app: runs server.js, shows the control page in a window, and stays in the tray when that is closed.
 // main.js starts it. This file is part of the updates.
 'use strict';
-const { app, BrowserWindow, Menu, Tray, nativeImage, shell, session, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, Tray, nativeImage, net, shell, session, utilityProcess } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -27,7 +28,16 @@ function runServer(dir, data, onStop) {
   });
 }
 
-async function start({ dir, data }) {
+// Older .exe files don't bring their own way to look for the newest commit.
+async function askGitHub() {
+  const r = await net.fetch('https://api.github.com/repos/igakojp/Vortuber/commits/main', { headers: { 'User-Agent': 'VorTuber', Accept: 'application/vnd.github.sha' }, cache: 'no-store', signal: AbortSignal.timeout(6000) });
+  const commit = (await r.text()).trim();
+  if (!r.ok || !/^[0-9a-f]{40}$/.test(commit)) throw new Error(`GitHub answered ${r.status}`);
+  return commit;
+}
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
+
+async function start({ dir, data, newest = askGitHub }) {
   let quitting = false;
   let restarts = 0;
   const keepRunning = () => {
@@ -51,19 +61,26 @@ async function start({ dir, data }) {
     width: 1280, height: 820, minWidth: 560, minHeight: 480, show: false, backgroundColor: '#151617', title: 'VorTuber', icon,
     webPreferences: { backgroundThrottling: false },
   });
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === 'vortuber:update') restart();
+    else if (url === 'vortuber:check') check();
+    else if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', (e, url) => { if (!ours(url)) e.preventDefault(); });
   win.webContents.on('render-process-gone', () => { if (!quitting) win.webContents.reload(); });
 
-  const show = () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
+  const show = () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (Date.now() - checkedAt > 30000) check(); };
+  const restart = () => { app.relaunch(); app.quit(); };
   const tray = new Tray(icon.resize({ width: 32, height: 32, quality: 'best' }));
   tray.setToolTip('VorTuber');
-  tray.setContextMenu(Menu.buildFromTemplate([
+  const menu = (label) => tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open VorTuber', click: show },
-    { label: 'Restart and update', click: () => { app.relaunch(); app.quit(); } },
+    { label, click: restart },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]));
+  menu('Restart and update');
   tray.on('click', show);
 
   // Closing the window leaves everything running.
@@ -77,6 +94,28 @@ async function start({ dir, data }) {
     told = true;
   });
   app.on('will-quit', () => tray.destroy());
+
+  // Look for a new version while it runs too. It's only installed at a restart, so it never interrupts anything.
+  const have = /^[0-9a-f]{40}$/.test(path.basename(dir)) ? path.basename(dir) : readJson(path.join(dir, 'build.json')).commit;
+  let checkedAt = 0;
+  let news = { state: 'checking', version: String(have || '').slice(0, 7) };
+  const tell = (state) => {
+    news = { ...news, state };
+    if (!win.isDestroyed()) win.webContents.executeJavaScript(`window.showUpdate?.(${JSON.stringify(news)})`).catch(() => {});
+  };
+  async function check() {
+    checkedAt = Date.now();
+    if (news.state !== 'new') tell('checking');
+    try {
+      const commit = await newest();
+      const { bad } = readJson(path.join(data, 'version.json')); // one that didn't start
+      const isNew = commit !== have && commit !== bad;
+      menu(isNew ? 'Restart and update (new version)' : 'Restart and update');
+      tell(isNew ? 'new' : 'same');
+    } catch { if (news.state !== 'new') tell('failed'); }
+  }
+  win.webContents.on('did-finish-load', () => tell(news.state));
+  setInterval(check, 10 * 60000);
 
   // A reload while the page is still opening is fine.
   await win.loadURL(`${PAGE}/`).catch((err) => { if (err.code !== 'ERR_ABORTED') throw err; });

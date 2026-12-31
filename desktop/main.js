@@ -4,9 +4,10 @@
 const { app, BrowserWindow, dialog, net } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { update, removeOld } = require('./updater.js');
+const { update, newest, removeOld } = require('./updater.js');
 
 const SOURCE = {
+  git: 'https://github.com/igakojp/Vortuber.git',
   api: 'https://api.github.com/repos/igakojp/Vortuber',
   raw: 'https://raw.githubusercontent.com/igakojp/Vortuber',
   branch: 'main',
@@ -64,7 +65,7 @@ async function open() {
 
   const start = (commit) => {
     const dir = dirOf(commit);
-    return require(path.join(dir, 'desktop', 'app.js')).start({ dir, data });
+    return require(path.join(dir, 'desktop', 'app.js')).start({ dir, data, newest: () => newest({ ...SOURCE, fetch: net.fetch }) });
   };
   box.say('Starting…');
   try {

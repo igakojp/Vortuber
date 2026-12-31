@@ -42,7 +42,7 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 
 Closing the window leaves VorTuber running in the background, with its icon next to the clock. Your camera and mic stay on if you turned them on. Click the icon to open the window again, or right-click it and pick **Quit**.
 
-VorTuber gets the newest version by itself every time it starts. If it's already running, right-click its icon and pick **Restart and update**. Without internet it opens the version you have.
+VorTuber gets the newest version by itself every time it starts. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. **Setup** shows which version you have. Without internet it opens the version you have.
 
 ## Expressions
 

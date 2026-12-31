@@ -11,14 +11,29 @@ const NEEDED = ['server.js', 'desktop/app.js', 'public/index.html', 'public/over
 // The same checksum GitHub lists for a file.
 const sumOf = (body) => crypto.createHash('sha1').update(`blob ${body.length}\0`).update(body).digest('hex');
 
-// have: the commit in use, dir: its files. Gives the new commit once it's complete in versions/<commit>, or null.
-async function update({ api, raw, branch, versions, have, dir, bad, fetch, onProgress = () => {} }) {
-  const get = async (url, ms, headers = {}) => {
-    const r = await fetch(url, { headers: { 'User-Agent': 'VorTuber', ...headers }, cache: 'no-store', signal: AbortSignal.timeout(ms) });
-    if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
-    return r;
-  };
+const getFrom = (fetch) => async (url, ms, headers = {}) => {
+  const r = await fetch(url, { headers: { 'User-Agent': 'VorTuber', ...headers }, cache: 'no-store', signal: AbortSignal.timeout(ms) });
+  if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+  return r;
+};
+
+// The newest commit. The API can be a minute behind after a push, so it's only asked when git's own address doesn't work.
+async function newest({ git, api, branch, fetch }) {
+  const get = getFrom(fetch);
+  try {
+    const refs = await (await get(`${git}/info/refs?service=git-upload-pack`, 6000)).text();
+    const line = refs.split('\n').find((l) => l.endsWith(` refs/heads/${branch}`));
+    if (line) return line.slice(4, 44);
+  } catch { /* ask the API */ }
   const commit = (await (await get(`${api}/commits/${branch}`, 6000, { Accept: 'application/vnd.github.sha' })).text()).trim();
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('GitHub sent something unexpected');
+  return commit;
+}
+
+// have: the commit in use, dir: its files. Gives the new commit once it's complete in versions/<commit>, or null.
+async function update({ git, api, raw, branch, versions, have, dir, bad, fetch, onProgress = () => {} }) {
+  const get = getFrom(fetch);
+  const commit = await newest({ git, api, branch, fetch });
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('GitHub sent something unexpected');
   if (commit === have || commit === bad) return null;
 
@@ -62,4 +77,4 @@ function removeOld(versions, commit) {
   for (const n of names) if (n !== commit && /^[0-9a-f]{40}(\.part)?$/.test(n)) try { fs.rmSync(path.join(versions, n), { recursive: true, force: true }); } catch { /* next time */ }
 }
 
-module.exports = { update, removeOld, sumOf, OURS };
+module.exports = { update, newest, removeOld, sumOf, OURS };
