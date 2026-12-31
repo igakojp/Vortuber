@@ -123,7 +123,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
   const settings = { mirror: true, reach: 1.0, follow: 0.6, body: 1, legs: true, twist: false, depth: 1.0, smoothing: 0.5, hands: !!hand, face: !!faceLm };
   const calib = loadCalib();
   const filters = new Map();
-  const armState = [0, 1].map(() => ({ on: false, seen: 0, last: null, side: [0, 0, 1], hw: null, pw: null, noise: 0, hold: false, leftAt: 0, pin: 0, handAt: -1e9, raw: null, rawT: 0, d: [0, 1, 0], gap: null, hidden: false, awayAt: 0, out: false }));
+  const armState = [0, 1].map(() => ({ on: false, seen: 0, last: null, side: [0, 0, 1], hw: null, pw: null, noise: 0, hold: false, leftAt: 0, pin: 0, handAt: -1e9, raw: null, rawT: 0, d: [0, 1, 0], gap: null, hidden: false, awayAt: 0, out: false, aside: false }));
   let faceHeld = null; // the last head angle and distance the face gave
   let headNow = null;
   let bothSeen = 0; // pictures in a row with both hands in view
@@ -437,6 +437,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       const known = vis(s.elbow) > 0.2 || (st.out && st.on);
       const hand = handFor[i] || st.hold || t - st.handAt < 500;
       st.out = !hand && known && el.y < 1.05 && (side || below);
+      st.aside = st.out && side;
     });
 
     // ---- A hand that disappears behind the other hand is still there: keep it beside the one we can see ----
@@ -565,7 +566,10 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       ];
       st.on = true;
       st.seen = t;
-      st.last = { on: true, rel, d: d.map(r3), s: side.map(r3) };
+      // Is the hand itself up where the camera sees it (or raised out of the picture)? If not, it's probably typing.
+      const wy = img[s.wrist].y;
+      const seen = !!h || st.hold || st.hidden || st.aside || (wristOk && vis(s.wrist) > 0.5 && wy < 0.97) || (elbowOk && wy < 0);
+      st.last = { on: true, seen, rel, d: d.map(r3), s: side.map(r3) };
       return st.last;
     }
     bothSeen = seen[0] && seen[1] ? bothSeen + 1 : 0;

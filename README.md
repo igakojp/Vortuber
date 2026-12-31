@@ -8,10 +8,18 @@ You need [Node.js](https://nodejs.org) 18 or newer.
 
 1. Double-click `Start VorTuber.bat`. The control page opens at http://localhost:7420/ (use Chrome or Edge).
 2. In **Setup**, search for your Vortex name and pick your webcam and mic.
-3. Click **Camera** and **Mic** at the top to turn them on.
+3. Click **Camera** and **Mic** under the avatar to turn them on.
 4. Click **Calibrate** under the camera picture and look straight ahead until it's done.
 
 The tracking files download the first time you turn the camera on (about 50 MB) and are kept in `cache`.
+
+## Keyboard
+
+Click **Keyboard** under the avatar and the avatar presses the keys you press on your real keyboard, in any window (Windows only).
+A hand the camera can see moves as usual, and a hand it can't see types. The **Keyboard** tab has ready-made styles, and settings for the size, the language on the keys, the lighting and the colors.
+
+Viewers could read what you type. Turn the keyboard off or tick **Hide which keys I press** before you type a password.
+Keys pressed in a program that runs as administrator don't show.
 
 ## OBS
 
@@ -39,6 +47,7 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 
 Your camera and mic are only used on your PC. OBS gets the movement, never the picture or the sound.
 The camera box only shows lines, unless you hold **Hold to show me**.
+Key presses are only read while **Keyboard** is on. They only go to VorTuber's own pages on this PC and are never saved.
 
 ## Credits
 

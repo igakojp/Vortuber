@@ -1,5 +1,6 @@
 // VorTuber control page: pick an avatar and a camera, track the body, and drive the preview + OBS overlays.
 import { createStage, searchUsers } from './avatar.js';
+import { drawKeyboard } from './keyboard.js';
 import { createTracker, SKELETON, HAND_LINES } from './tracker.js';
 import { createLink } from './link.js';
 import { startVoice } from './voice.js';
@@ -10,25 +11,40 @@ const defaults = {
   userId: 1, cameraId: '', mirror: true, model: 'auto', trackHands: true, trackFace: true,
   reach: 1, depth: 1, follow: 0.6, bodyMove: 1, legs: true, smoothing: 0.4, twist: false,
   framing: 'full', zoom: 1, lift: 0,
+  keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
+  keyForm: 'full', keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
+  keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
   micId: '', micThreshold: 0.45, talkFace: 354, autoStart: false, tab: 'setup',
 };
-const S = { ...defaults, ...readStore() };
+const stored = readStore();
+const S = { ...defaults, ...stored };
+if (stored.keyCaps && !stored.keySides) S.keySides = S.keyEnter = S.keyCaps; // all keys used to share one color
 if (!S.v2) { S.model = 'heavy'; S.v2 = true; } // upgrade older saved settings to the best model
 if (!S.v4) { if (S.model === 'heavy') S.model = 'auto'; S.v4 = true; } // Automatic starts at the best one
 if (!S.v3) { S.twist = false; S.v3 = true; } // arms follow the arm line now, so the wrist twist starts off
+if (S.keyRainbow) S.keyEffect = 'rainbow'; // it used to be a tick box
+delete S.keyRainbow;
 function readStore() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch {} }
 
 const stage = createStage($('stage'), { transparent: true, maxFps: 30 });
-const link = createLink(() => {});
+const link = createLink((m) => {
+  if (m.type === 'key') stage.pressKey(m.code, m.down);
+  else if (m.type === 'keys') showKeys(m.state, m.message);
+});
 link.onStatus((ok) => {
   $('linkStatus').textContent = ok ? 'Connected' : 'VorTuber is not running';
   $('linkStatus').classList.toggle('ok', ok);
-  if (ok) sendConfig();
+  if (ok) { sendConfig(); askKeys(); }
 });
 
 const viewOf = () => ({ framing: S.framing, zoom: S.zoom, lift: S.lift, smoothing: S.smoothing * 0.6 });
-function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace }); }
+const keyboardOf = () => ({
+  on: S.keys, size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage,
+  effect: S.keyEffect, color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
+  caseColor: S.keyCase, keyColor: S.keyCaps, sideColor: S.keySides, enterColor: S.keyEnter,
+});
+function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, keyboard: keyboardOf() }); }
 function applyView() { stage.setView(viewOf()); sendConfig(); }
 
 // ---------- Avatar ----------
@@ -83,7 +99,7 @@ $('userQuery').addEventListener('keydown', async (e) => {
 });
 
 // ---------- Tabs ----------
-const TABS = ['setup', 'voice', 'move', 'view'];
+const TABS = ['setup', 'voice', 'move', 'keys', 'view'];
 function showTab(name) {
   S.tab = TABS.includes(name) ? name : 'setup';
   save();
@@ -96,22 +112,56 @@ function showTab(name) {
 TABS.forEach((t, i) => {
   $(`tab-${t}`).onclick = () => showTab(t);
   $(`tab-${t}`).addEventListener('keydown', (e) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!step) return;
+    e.preventDefault();
     const next = TABS[(i + step + TABS.length) % TABS.length];
     showTab(next);
     $(`tab-${next}`).focus();
   });
 });
 showTab(S.tab);
+
 // ---------- Settings controls ----------
+const refresh = {}; // per setting: show its value on the page again
+const apply = {}; // per setting: what to do when it changed
 function bindRange(id, fmt, after) {
   const el = $(id);
   const out = $(`${id}Out`);
-  el.value = S[id];
-  const show = () => { out.textContent = fmt(Number(el.value)); };
-  show();
-  el.addEventListener('input', () => { S[id] = Number(el.value); show(); save(); after && after(); });
+  refresh[id] = () => { el.value = S[id]; out.textContent = fmt(S[id]); };
+  refresh[id]();
+  apply[id] = after;
+  el.addEventListener('input', () => { S[id] = Number(el.value); refresh[id](); save(); after(); });
+}
+function bindCheck(id, after) {
+  refresh[id] = () => { $(id).checked = S[id]; };
+  refresh[id]();
+  apply[id] = after;
+  $(id).addEventListener('change', () => { S[id] = $(id).checked; save(); after(); });
+}
+function bindValue(id, after) { // lists and colors
+  refresh[id] = () => { $(id).value = S[id]; };
+  refresh[id]();
+  apply[id] = after;
+  $(id).addEventListener('input', () => { S[id] = $(id).value; save(); after(); });
+}
+function bindChoice(id, after) {
+  refresh[id] = () => { for (const b of $(id).children) b.setAttribute('aria-pressed', String(b.value === S[id])); };
+  refresh[id]();
+  apply[id] = after;
+  for (const b of $(id).children) b.onclick = () => { S[id] = b.value; refresh[id](); save(); after(); };
+}
+// Change several settings at once.
+function change(values) {
+  const todo = new Set();
+  for (const id in values) {
+    if (S[id] === values[id]) continue;
+    S[id] = values[id];
+    refresh[id]();
+    todo.add(apply[id]);
+  }
+  save();
+  for (const f of todo) f();
 }
 const pct = (v) => `${Math.round(v * 100)}%`;
 bindRange('reach', pct, pushTracker);
@@ -122,33 +172,86 @@ bindRange('smoothing', pct, () => { pushTracker(); applyView(); });
 bindRange('zoom', (v) => `${v.toFixed(2)}×`, applyView);
 bindRange('lift', (v) => v.toFixed(1), applyView);
 
-for (const id of ['mirror', 'twist', 'legs']) {
-  $(id).checked = S[id];
-  $(id).addEventListener('change', () => { S[id] = $(id).checked; save(); pushTracker(); syncMirror(); });
-}
-function syncFraming() { for (const b of $('framing').children) b.setAttribute('aria-pressed', String(b.value === S.framing)); }
-for (const b of $('framing').children) b.onclick = () => { S.framing = b.value; save(); syncFraming(); applyView(); };
-syncFraming();
-$('autoStart').checked = S.autoStart;
-$('autoStart').addEventListener('change', () => { S.autoStart = $('autoStart').checked; save(); });
+const pushMovement = () => { pushTracker(); syncMirror(); };
+for (const id of ['mirror', 'twist', 'legs']) bindCheck(id, pushMovement);
+bindChoice('framing', applyView);
+bindCheck('autoStart', () => {});
+const restartCamera = () => { if (stream) startCamera(); };
+bindValue('model', restartCamera);
+for (const id of ['trackHands', 'trackFace']) bindCheck(id, restartCamera);
 
-// "Reset" buttons put their settings back and let each control's own handler do the rest.
-for (const b of document.querySelectorAll('[data-reset]')) {
-  b.onclick = () => {
-    for (const id of b.dataset.reset.split(' ')) {
-      if (S[id] === defaults[id]) continue;
-      if (id === 'framing') { S.framing = defaults.framing; syncFraming(); applyView(); continue; }
-      const el = $(id);
-      if (el.type === 'checkbox') el.checked = defaults[id]; else el.value = defaults[id];
-      el.dispatchEvent(new Event(el.type === 'range' ? 'input' : 'change'));
-    }
-  };
+// Scroll on the avatar to zoom, drag it to move it up or down.
+const clampTo = (id, v) => { const { min, max } = $(id); return Math.round(Math.min(max, Math.max(min, v)) * 100) / 100; };
+$('stage').addEventListener('wheel', (e) => { e.preventDefault(); change({ zoom: clampTo('zoom', S.zoom * Math.exp(-e.deltaY * 0.0008)) }); }, { passive: false });
+let drag = null;
+$('stage').addEventListener('pointerdown', (e) => { if (e.button === 0) { drag = { y: e.clientY, lift: S.lift }; $('stage').setPointerCapture(e.pointerId); } });
+$('stage').addEventListener('pointermove', (e) => { if (drag) change({ lift: clampTo('lift', drag.lift + ((e.clientY - drag.y) / $('stage').clientHeight) * ((S.framing === 'upper' ? 4.6 : 8.6) / S.zoom)) }); });
+for (const ev of ['pointerup', 'pointercancel']) $('stage').addEventListener(ev, () => { drag = null; });
+
+// ---------- Keyboard: the server reads the keys, only while this is on ----------
+function askKeys() { link.send({ type: 'keys', on: S.keys, hide: S.keyHide }); }
+function applyKeyboard() { syncEffect(); syncThemes(); stage.setKeyboard(keyboardOf()); sendConfig(); }
+function showKeys(state, message = '') {
+  const real = S.keys ? state : 'off';
+  $('keyToggle').setAttribute('aria-pressed', String(S.keys));
+  $('keyState').textContent = { on: 'On', starting: 'Starting…', error: 'Problem' }[real] || 'Off';
+  $('keyMsg').classList.toggle('bad', real === 'error');
+  $('keyMsg').textContent = real === 'error' ? message : '';
+  $('keyOffNote').hidden = S.keys;
 }
-$('model').value = S.model;
-$('model').addEventListener('change', () => { S.model = $('model').value; save(); if (stream) startCamera(); });
-for (const id of ['trackHands', 'trackFace']) {
-  $(id).checked = S[id];
-  $(id).addEventListener('change', () => { S[id] = $(id).checked; save(); if (stream) startCamera(); });
+$('keyToggle').onclick = () => { S.keys = !S.keys; save(); showKeys(S.keys ? 'starting' : 'off'); askKeys(); applyKeyboard(); };
+$('keyOnHere').onclick = () => $('keyToggle').click();
+showKeys(S.keys ? 'starting' : 'off');
+
+// Ready-made looks: [name, effect, light, second light, light strip, case, letter keys, other keys, Esc and Enter].
+const THEMES = [
+  ['Classic', 'still', '#ffffff', '#101828', false, '#28292c', '#1d1e20', '#1d1e20', '#1d1e20'],
+  ['Rainbow', 'wave', '#ffffff', '#101828', true, '#1c1d1f', '#17181a', '#17181a', '#17181a'],
+  ['Snow', 'still', '#4d9bff', '#101828', false, '#e4e7eb', '#ffffff', '#d5dbe3', '#5b9df0'],
+  ['Sakura', 'still', '#ff5c93', '#ffd0e0', false, '#f0bccb', '#fff3f6', '#ee9fb5', '#d4587a'],
+  ['Retro', 'off', '#ffffff', '#101828', false, '#cfc6b1', '#ebe4d2', '#a8a08e', '#c4553b'],
+  ['Ocean', 'blend', '#00e0ff', '#0a50ff', true, '#12202e', '#1a3042', '#12222f', '#1a9c92'],
+  ['Lava', 'ripple', '#ff7a1a', '#7a1200', true, '#181111', '#1e1414', '#1e1414', '#a32a10'],
+  ['Terminal', 'press', '#5dff8c', '#0b4a1c', false, '#111412', '#151a16', '#151a16', '#151a16'],
+  ['Galaxy', 'twinkle', '#e0c4ff', '#4a18c8', true, '#17132a', '#1f1a38', '#2c2350', '#7446dc'],
+  ['Honey', 'still', '#ffb52e', '#101828', false, '#232324', '#2a2a2c', '#e5a62a', '#e5a62a'],
+];
+const themeOf = ([, keyEffect, keyColor, keyColor2, keyStrip, keyCase, keyCaps, keySides, keyEnter]) => ({
+  keyEffect, keyColor, keyColor2, keyStrip, keyCase, keyCaps, keySides, keyEnter, keySpeed: 1, keyBright: 1, keyGlow: true });
+function syncThemes() {
+  THEMES.forEach((t, i) => {
+    const look = themeOf(t);
+    $('keyThemes').children[i].setAttribute('aria-pressed', String(Object.keys(look).every((id) => S[id] === look[id])));
+  });
+}
+$('keyThemes').replaceChildren(...THEMES.map((t) => {
+  const b = document.createElement('button');
+  const look = themeOf(t);
+  b.innerHTML = drawKeyboard({ form: '60', look: { effect: look.keyEffect, color: look.keyColor, color2: look.keyColor2, glow: true, caseColor: look.keyCase, keyColor: look.keyCaps, sideColor: look.keySides, enterColor: look.keyEnter } });
+  b.append(t[0]);
+  b.onclick = () => change(look);
+  return b;
+}));
+for (const b of $('keyForm').children) b.insertAdjacentHTML('afterbegin', drawKeyboard({ form: b.value }));
+
+bindRange('keySize', pct, applyKeyboard);
+bindRange('keySide', (v) => v.toFixed(1), applyKeyboard);
+bindRange('keyHeight', (v) => v.toFixed(1), applyKeyboard);
+bindRange('keySpeed', pct, applyKeyboard);
+bindRange('keyBright', pct, applyKeyboard);
+for (const id of ['keyLanguage', 'keyEffect', 'keyColor', 'keyColor2', 'keyCase', 'keyCaps', 'keySides', 'keyEnter']) bindValue(id, applyKeyboard);
+for (const id of ['keyGlow', 'keyStrip', 'keyTurned']) bindCheck(id, applyKeyboard);
+bindChoice('keyForm', applyKeyboard);
+bindCheck('keyHide', askKeys);
+// Only show the settings the picked effect uses.
+function syncEffect() {
+  $('keyColorRow').hidden = ['rainbow', 'wave', 'cycle', 'off'].includes(S.keyEffect);
+  $('keyColor2Row').hidden = !['blend', 'twinkle', 'press', 'ripple'].includes(S.keyEffect);
+  $('keySpeedRow').hidden = ['still', 'blend', 'rainbow', 'off'].includes(S.keyEffect);
+}
+
+for (const b of document.querySelectorAll('[data-reset]')) {
+  b.onclick = () => change(Object.fromEntries(b.dataset.reset.split(' ').map((id) => [id, defaults[id]])));
 }
 const obsUrl = `${location.origin}/overlay.html`;
 $('obsUrl').value = obsUrl;
@@ -435,6 +538,7 @@ function stopMic() {
   if (voice) voice.stop();
   voice = null;
   $('micLevel').style.width = '0';
+  $('micToggle').style.setProperty('--level', 0);
   setTalking(false);
 }
 
@@ -449,7 +553,11 @@ async function startMic() {
     const v = await startVoice({
       deviceId: S.micId,
       threshold: S.micThreshold,
-      onLevel: (l) => { if (run === voiceRun) $('micLevel').style.width = pct(l); },
+      onLevel: (l) => {
+        if (run !== voiceRun) return;
+        $('micLevel').style.width = pct(l);
+        $('micToggle').style.setProperty('--level', Math.min(1, l));
+      },
       onTalk: (on) => { if (run === voiceRun) setTalking(on); },
       onEnd: () => {
         if (run !== voiceRun) return;
@@ -512,6 +620,7 @@ loadFaces();
 if (navigator.mediaDevices?.enumerateDevices) listMics().catch(() => {});
 if (S.autoStart) startCamera().finally(startMic);
 applyView();
+applyKeyboard();
 loadUser(S.userId, S.userName);
 if (navigator.mediaDevices?.enumerateDevices) listCameras().catch(() => {});
 

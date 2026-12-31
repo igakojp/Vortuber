@@ -3,11 +3,13 @@
 //  - Forwards /vortex/... to https://playvortex.io/... (Vortex sends no CORS headers, so the browser can't fetch it directly)
 //  - Downloads the MediaPipe tracking models once and serves them from ./cache (/mp/...)
 //  - Relays live tracking data from the control page to every OBS overlay over a WebSocket at /ws
+//  - Reads key presses for the avatar's keyboard while that is turned on (keys.ps1)
 'use strict';
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 7420;
 const PUBLIC = path.join(__dirname, 'public');
@@ -153,7 +155,86 @@ function broadcast(from, text) {
   for (const c of clients) if (c !== from && !c.destroyed) c.write(data);
 }
 
+// ---------- Key presses for the avatar's keyboard ----------
+// Only read while a control page has the keyboard turned on. They go to VorTuber's own pages and are never saved.
+const keyUsers = new Map(); // control page -> { hide }
+let reader = null;
+let keyStatus = { state: 'off' };
+// Keys to show instead when the real ones are hidden: letters, numbers and the ones around them.
+const ANY_KEY = ['2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '1e', '1f', '20', '21', '22', '23', '24', '25', '26', '2c', '2d', '2e', '2f', '30', '31', '32', '33', '34'];
+const shownAs = new Map(); // real key -> the key that is shown
+
+function setKeyStatus(state, message) {
+  keyStatus = { state, message };
+  const data = frame(JSON.stringify({ type: 'keys', ...keyStatus }));
+  for (const c of keyUsers.keys()) if (!c.destroyed) c.write(data);
+}
+
+function sendKey(code, down) {
+  if (down) {
+    const hide = [...keyUsers.values()].some((u) => u.hide);
+    shownAs.set(code, hide ? ANY_KEY[crypto.randomInt(ANY_KEY.length)] : code);
+  }
+  const shown = shownAs.get(code);
+  if (!shown) return;
+  if (!down) shownAs.delete(code);
+  broadcast(null, JSON.stringify({ type: 'key', code: shown, down }));
+}
+
+function startKeys() {
+  if (reader) return;
+  if (process.platform !== 'win32') return setKeyStatus('error', 'The keyboard only works on Windows.');
+  setKeyStatus('starting');
+  const run = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'keys.ps1'), String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  reader = run;
+  let rest = '';
+  let problem = '';
+  run.stdout.on('data', (chunk) => {
+    if (run !== reader) return;
+    const lines = (rest + chunk).split(/\r?\n/);
+    rest = lines.pop();
+    for (const line of lines) {
+      if (line === 'ready') { setKeyStatus('on'); continue; }
+      const m = line.match(/^([du]) ([0-9a-f]{1,4})$/);
+      if (m) sendKey(m[2], m[1] === 'd');
+    }
+  });
+  run.stderr.on('data', (chunk) => { problem = (problem + chunk).slice(-500); });
+  const ended = (why) => {
+    if (run !== reader) return; // turned off on purpose
+    reader = null;
+    releaseKeys();
+    setKeyStatus('error', `Couldn't read the keyboard. ${why || problem}`.trim());
+  };
+  run.on('error', (err) => ended(err.message));
+  run.on('close', () => ended(''));
+}
+
+function releaseKeys() { for (const code of [...shownAs.keys()]) sendKey(code, false); }
+
+function stopKeys() {
+  if (!reader) return;
+  const run = reader;
+  reader = null;
+  run.kill();
+  releaseKeys();
+}
+
+function keyRequest(socket, m) {
+  if (m.on) {
+    keyUsers.set(socket, { hide: !!m.hide });
+    if (reader) setKeyStatus(keyStatus.state); else startKeys();
+  } else {
+    keyUsers.delete(socket);
+    if (!keyUsers.size) stopKeys();
+  }
+}
+
+// Only VorTuber's own pages may connect. Otherwise any website you visit could listen in.
+const OWN_PAGES = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
+
 server.on('upgrade', (req, socket) => {
+  if (!OWN_PAGES.has(req.headers.origin)) return socket.destroy();
   if (new URL(req.url, 'http://localhost').pathname !== '/ws' || !req.headers['sec-websocket-key']) return socket.destroy();
   const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
@@ -188,12 +269,13 @@ server.on('upgrade', (req, socket) => {
         if (!fin) continue;
         const text = Buffer.concat(parts).toString();
         parts = [];
+        if (text.startsWith('{"type":"keys"')) { try { keyRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"config"')) lastConfig = text;
         broadcast(socket, text);
       }
     }
   });
-  const drop = () => clients.delete(socket);
+  const drop = () => { clients.delete(socket); if (keyUsers.delete(socket) && !keyUsers.size) stopKeys(); };
   socket.on('close', drop);
   socket.on('error', drop);
 });

@@ -4,6 +4,7 @@
 // so it is free to leave the shoulder. That keeps the hands on target even though Vortex arms are short and stiff.
 import * as THREE from '../vendor/three/three.module.js';
 import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
+import { createKeyboard, makeReflections } from './keyboard.js';
 
 const API = '/vortex';
 const BASE_YAW = Math.PI; // Vortex models face -Z; turn them toward the camera
@@ -138,7 +139,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   // Live (smoothed) pose and the latest target pose.
   const restArm = () => ({ on: false, rel: null, d: new THREE.Vector3(0, -1, 0), s: new THREE.Vector3(0, 0, 1) });
   let target = null;
-  const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], hYaw: 0, hPitch: 0, hRoll: 0, arms: [restArm(), restArm()] };
+  const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], hYaw: 0, hPitch: 0, hRoll: 0, busy: 0, glance: 0, look: 0, tap: 0, arms: [restArm(), restArm()] };
 
   function resize() {
     const w = canvas.clientWidth || canvas.width;
@@ -162,6 +163,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   function setView(v) {
     Object.assign(view, v);
     placeCamera();
+    setKeyboard(desk);
   }
 
   async function loadOutfit(outfit) {
@@ -241,6 +243,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
     // Measure every body part at rest (world space), per bone.
     const boxes = new Map();
+    const armPoints = { rarm: [], larm: [] };
     const v = new THREE.Vector3();
     body.traverse((m) => {
       if (!m.isSkinnedMesh) return;
@@ -256,8 +259,22 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
         m.localToWorld(v);
         if (!boxes.has(bone)) boxes.set(bone, new THREE.Box3());
         boxes.get(bone).expandByPoint(v);
+        const arm = bone && (bone === bones.rarm ? armPoints.rarm : bone === bones.larm ? armPoints.larm : null);
+        if (arm) arm.push(v.clone());
       }
     });
+
+    // Points of things worn in front of the belly, which the keyboard has to stay clear of.
+    const worn = [];
+    for (const acc of accessories) {
+      acc.scene.traverse((n) => {
+        const pos = n.isMesh && n.geometry.attributes.position;
+        for (let i = 0; pos && i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(n.matrixWorld);
+          if (v.z > 0.6 && v.y > 1 && v.y < 3.3) worn.push(v.clone());
+        }
+      });
+    }
 
     for (const acc of accessories) {
       const obj = acc.scene;
@@ -308,6 +325,12 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       });
     }
     sides.sort((a, b) => a.x - b.x); // [screen-left, screen-right]
+    // The arm's "fingertip" for typing: the inner back corner of its hand end, seen from the middle of that end.
+    sides.forEach((side, i) => {
+      const way = new THREE.Vector3(i ? -1 : 1, -1.6, -1);
+      const far = armPoints[side.key].reduce((a, b) => (b.dot(way) > a.dot(way) ? b : a));
+      side.finger = far.clone().sub(side.hand);
+    });
 
     // The body bends at the hips: the bottom middle of the torso. Each leg hangs from its own top.
     const torsoBox = bones.torso && boxes.get(bones.torso);
@@ -324,9 +347,10 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
     if (avatar) scene.remove(avatar.group);
     scene.add(group);
-    avatar = { group, bones, rest, armLen, armWidth, front, headTop, sides, hip, legs, type, headMats, face };
+    avatar = { group, bones, rest, armLen, armWidth, front, headTop, worn, sides, hip, legs, type, headMats, face };
     showFace();
     live.arms = [restArm(), restArm()];
+    setKeyboard(desk);
     resize();
   }
 
@@ -423,6 +447,140 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
   function setPose(p) { target = p; }
 
+  // ---- Keyboard: a hand the camera doesn't see types on it ----
+  const HOME = ['20', '25']; // D and K, where the hands wait
+  const LEAN = 0.5;
+  const desk = {
+    on: false, size: 1, side: 0, height: 0, turned: false, form: 'full', language: 'us',
+    effect: 'still', color: '#ffffff', color2: '#101828', speed: 1, bright: 1, glow: true, strip: false,
+    caseColor: '#28292c', keyColor: '#1d1e20', sideColor: '#1d1e20', enterColor: '#1d1e20',
+  };
+  let reflections = null;
+  const MODEL = ['form', 'language'];
+  const LOOK = ['effect', 'color', 'color2', 'speed', 'bright', 'glow', 'strip', 'caseColor', 'keyColor', 'sideColor', 'enterColor'];
+  const pick = (names) => names.map((n) => desk[n]).join('|');
+  let made = ''; // which keyboard `board` is, and how it was last painted
+  let painted = '';
+  let board = null;
+  const typists = [0, 1].map(() => ({ typing: false, seenAt: -1e9, held: [], key: null, at: -1e9, tip: new THREE.Vector3() }));
+
+  function setKeyboard(want) {
+    const turned = want && want.turned !== undefined && want.turned !== desk.turned;
+    Object.assign(desk, want || { on: false });
+    if (desk.on && made !== pick(MODEL)) {
+      if (board) { scene.remove(board.group); board.dispose(); for (const p of typists) { p.held = []; p.key = null; } }
+      if (!reflections) reflections = makeReflections(renderer);
+      board = createKeyboard({ ...desk, reflections });
+      scene.add(board.group);
+      made = pick(MODEL);
+      painted = '';
+    }
+    if (!board) return;
+    if (painted !== pick(LOOK)) { board.paint(desk); painted = pick(LOOK); }
+    if (!desk.on || turned) { board.release(); for (const p of typists) { p.held = []; p.key = null; } }
+    // It faces the avatar, or the viewer when turned around. Either way it leans toward the camera, so the keys
+    // can be seen, and the letters are in front of the body, not the middle of the keyboard.
+    const g = board.group;
+    const scale = (5.2 / 452) * desk.size;
+    g.visible = desk.on;
+    g.scale.setScalar(scale);
+    g.rotation.set(LEAN, desk.turned ? 0 : Math.PI, 0, 'XYZ');
+    const y = (view.framing === 'upper' ? 2.5 : 2.2) + desk.height;
+    const half = board.half * scale;
+    // As close to the body as it goes without cutting through anything worn in front.
+    let near = 0.75;
+    const under = (z) => y + half * Math.sin(LEAN) - (z - near) * Math.tan(LEAN) - 0.3;
+    while (near < 1.6 && avatar && avatar.worn.some((p) => p.z > near && p.y > under(p.z))) near += 0.05;
+    g.position.set((desk.turned ? board.aside : -board.aside) * scale + desk.side, y, near + half * Math.cos(LEAN));
+    g.updateMatrixWorld(true);
+  }
+
+  function pressKey(code, down) {
+    const key = board && desk.on && board.find(code);
+    if (!key) return;
+    const now = performance.now();
+    board.press(key, down, now);
+    if (!down) { for (const p of typists) p.held = p.held.filter((k) => k !== key); return; }
+    // Each hand has its own half. Space goes to the hand that didn't type last, and one free hand does it all.
+    let i = key.hand === 'any' ? (typists[0].at < typists[1].at ? 0 : 1) : (key.hand === 'left') === desk.turned ? 0 : 1;
+    if (!typists[i].typing && typists[1 - i].typing) i = 1 - i;
+    const p = typists[i];
+    p.held = [...p.held.filter((k) => k !== key), key];
+    p.key = key;
+    p.at = now;
+    live.tap = 1;
+  }
+
+  // A typing arm lies on the line from the shoulder to the key, with its hand end on the key. It touches the key
+  // with its inner back corner, so you can see which one it is.
+  const SHOULDER_IN = 0.4; // the joint sits this far down from the top of the arm
+  function typeKeys(shoulders, dt, now) {
+    if (!board || !desk.on) { for (const p of typists) p.typing = false; return [null, null]; }
+    board.step(dt, now);
+    const scale = board.group.scale.x;
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(board.group.quaternion);
+    const bodyUp = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(live.pitch, live.yaw, live.roll, 'YXZ'));
+    const spots = typists.map((p, i) => {
+      const a = target && target.arms && target.arms[i];
+      if (a && a.on && a.seen !== false) p.seenAt = now;
+      const was = p.typing;
+      p.typing = now - p.seenAt > 300;
+      if (!p.typing) { p.held = []; p.key = null; return null; }
+      p.fresh = !was;
+      const holding = p.held[p.held.length - 1];
+      const key = holding || (now - p.at < 900 && p.key) || board.find(HOME[desk.turned ? i : 1 - i]);
+      const spot = board.group.localToWorld(board.touch(key, new THREE.Vector3()));
+      return { spot, down: !!holding || now - p.at < 110 };
+    });
+    // Keep the arms out of each other: the one that isn't pressing makes room.
+    if (spots[0] && spots[1]) {
+      const over = 0.45 - (spots[1].spot.x - spots[0].spot.x);
+      if (over > 0) {
+        const move = spots[0].down === spots[1].down ? (typists[0].at < typists[1].at ? 0 : 1) : spots[0].down ? 1 : 0;
+        spots[move].spot.x += move ? over : -over;
+        if (over > 0.05) spots[move].down = false;
+      }
+    }
+    return spots.map((s, i) => {
+      if (!s) { board.shade(i, null); return null; }
+      const p = typists[i];
+      const inward = i ? -1 : 1; // toward the middle of the screen
+      // Keep the end of the arm level with the keyboard, tipped a little toward its inner corner.
+      const frontOf = (d) => {
+        const across = new THREE.Vector3().crossVectors(up, d).normalize();
+        return new THREE.Vector3().crossVectors(d, across).addScaledVector(across, inward * 0.2);
+      };
+      const a = live.arms[i];
+      const cornerOf = (d, s) => avatar.sides[i].finger.clone().applyMatrix4(frameFrom(d, s).multiply(REST_FRAME_INV));
+      if (p.fresh) p.tip.copy(shoulders[i]).add(a.rel || new THREE.Vector3(0, -avatar.armLen, 0)).add(cornerOf(a.d, a.s));
+      // The hand moves over the keys and up and down separately, so it hops from key to key: up on the way, then
+      // straight down on the next one. While nothing is typed it floats just above the keys.
+      const settling = now - p.seenAt < 1000; // the camera only just lost this hand
+      const away = p.tip.clone().sub(s.spot);
+      let high = away.dot(up);
+      away.addScaledVector(up, -high);
+      const idle = now - p.at > 1500;
+      const wait = idle ? 7 + 1.6 * Math.sin(now / 850 + i * 1.9) : 12;
+      const goal = (s.down ? 0 : wait * scale) + Math.min(0.4, away.length() * 0.35);
+      high += (goal - high) * (1 - Math.exp(-dt * (settling ? 9 : s.down ? 42 : idle ? 7 : 20)));
+      away.multiplyScalar(Math.exp(-dt * (settling ? 9 : s.down ? 32 : 13)));
+      p.tip.copy(s.spot).add(away).addScaledVector(up, high);
+      // Where the corner is depends on the direction, and the direction on where the corner is: a few rounds settle it.
+      const joint = shoulders[i].clone().addScaledVector(bodyUp, -SHOULDER_IN);
+      const d = p.tip.clone().sub(joint).normalize();
+      for (let n = 0; n < 4; n++) {
+        const corner = cornerOf(d, frontOf(d));
+        d.copy(p.tip).sub(corner).sub(joint).normalize();
+      }
+      const k = settling ? 1 - Math.exp(-dt * 9) : 1;
+      a.d.lerp(d, k).normalize();
+      a.s.lerp(frontOf(d), k).normalize();
+      const hand = p.tip.clone().sub(cornerOf(a.d, a.s));
+      board.shade(i, board.group.worldToLocal(hand.clone()).setY(high / scale));
+      return hand;
+    });
+  }
+
   // ---- Talking face: a second Vortex face shown while the player speaks ----
   let talkId = null;
   let talkTex = null;
@@ -462,22 +620,32 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
     live.bodyX = lerp(live.bodyX, t ? t.body.x * L : 0, k);
     live.bodyY = lerp(live.bodyY, t ? (t.body.y || 0) * L : 0, k);
-    live.pitch = lerp(live.pitch, t ? t.body.pitch || 0 : 0, k);
-    live.roll = lerp(live.roll, t ? t.body.roll : 0, k);
+    live.pitch = lerp(live.pitch, t ? t.body.pitch || 0 : live.busy * 0.05, k);
+    live.roll = lerp(live.roll, t ? t.body.roll : live.busy * (typists[0].at > typists[1].at ? 0.02 : -0.02), k);
     live.yaw = lerp(live.yaw, t ? t.body.yaw : 0, k);
-    live.hYaw = lerp(live.hYaw, t ? t.head.yaw : 0, k);
-    live.hPitch = lerp(live.hPitch, t ? t.head.pitch : 0, k);
+    // Without a camera the avatar types by itself: it looks down at the keys and moves along a little.
+    const now = performance.now();
+    const alone = desk.on && board && !t;
+    const slow = 1 - Math.exp(-dt * 4);
+    const lastTap = Math.max(typists[0].at, typists[1].at);
+    live.busy = lerp(live.busy, alone && now - lastTap < 1200 ? 1 : 0, slow);
+    live.glance = lerp(live.glance, alone ? (now - lastTap < 4000 ? 1 : 0.35) : 0, slow);
+    live.look = lerp(live.look, alone && now - lastTap < 4000 ? THREE.MathUtils.clamp((typists[0].tip.x + typists[1].tip.x) / 2, -2, 2) : 0, slow);
+    live.tap *= Math.exp(-dt * 13);
+    live.hYaw = lerp(live.hYaw, t ? t.head.yaw : live.look * 0.13, k);
+    live.hPitch = lerp(live.hPitch, t ? t.head.pitch : live.glance * 0.16 + live.busy * live.tap * 0.05, k);
     live.hRoll = lerp(live.hRoll, t ? t.head.roll : 0, k);
 
     const { bones, rest } = avatar;
     if (bones.root && rest.root) bones.root.position.copy(rest.root.pos);
-    avatar.group.position.set(live.bodyX, live.bodyY, 0);
+    avatar.group.position.set(live.bodyX, live.bodyY - live.busy * live.tap * 0.025, 0);
     placeBody(t && t.legs, k);
     turnBone('head', new THREE.Euler(live.hPitch, live.hYaw, live.hRoll, 'YXZ'));
     avatar.group.updateMatrixWorld(true);
 
     const shoulders = avatar.sides.map((side) => (bones.torso ? side.shoulderLocal.clone().applyMatrix4(bones.torso.matrixWorld) : side.shoulder.clone()));
     const goals = handGoals(t && t.arms, shoulders, t && t.crossed);
+    const typing = typeKeys(shoulders, dt, now);
     avatar.sides.forEach((side, i) => {
       const a = live.arms[i];
       const want = t && t.arms && t.arms[i];
@@ -487,6 +655,11 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       const goalD = want && want.on ? V(want.d) : new THREE.Vector3(0, -1, 0);
       const goalS = want && want.on ? V(want.s) : new THREE.Vector3(0, 0, 1);
       if (!a.rel) a.rel = restRel.clone();
+      if (typing[i]) {
+        a.rel.copy(typing[i]).sub(shoulderNow);
+        placeArm(side, typing[i], a.d, a.s);
+        return;
+      }
       const ka = want && want.on ? k : k * 0.5; // drift back to the side more gently
       a.rel.lerp(goalRel, ka);
       a.d.lerp(goalD, ka).normalize();
@@ -509,5 +682,5 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   resize();
   requestAnimationFrame(loop);
 
-  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, resize, get loaded() { return !!avatar; } };
+  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setKeyboard, pressKey, resize, get loaded() { return !!avatar; } };
 }

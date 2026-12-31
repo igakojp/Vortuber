@@ -48,9 +48,11 @@
       // The control page repeats "on" while you speak; if it goes away, don't get stuck talking.
       if (m.on) talkTimer = setTimeout(() => stage.setTalking(false), 2500);
     }
+    else if (m.type === 'key') stage.pressKey(m.code, m.down);
     else if (m.type === 'config') {
       stage.setView({ ...m.view, ...fixedView });
       stage.setTalkFace(m.talkFace ?? null);
+      stage.setKeyboard(m.keyboard);
       if (!fixedUser) showUser(m.userId);
     }
   });

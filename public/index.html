@@ -7,77 +7,71 @@
 <link rel="stylesheet" href="css/control.css">
 </head>
 <body>
-<aside class="panel">
-  <div class="top">
-    <header>
-      <h1>VorTuber</h1>
-      <span id="linkStatus" class="status">Connecting…</span>
-    </header>
-    <div class="switches">
-      <button id="camToggle" class="switch" aria-pressed="false"><b>Camera</b><span id="camState">Off</span></button>
-      <button id="micToggle" class="switch" aria-pressed="false"><b>Mic</b><span id="talkPill">Off</span></button>
-    </div>
-    <p id="camMsg" class="note"></p>
-    <p id="micMsg" class="note"></p>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tab-setup" aria-controls="page-setup">Setup</button>
-      <button role="tab" id="tab-voice" aria-controls="page-voice">Voice</button>
-      <button role="tab" id="tab-move" aria-controls="page-move">Movement</button>
-      <button role="tab" id="tab-view" aria-controls="page-view">View</button>
-    </div>
-  </div>
+<nav class="rail" role="tablist" aria-label="Settings">
+  <button role="tab" id="tab-setup" aria-controls="page-setup"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>Setup</button>
+  <button role="tab" id="tab-voice" aria-controls="page-voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
+  <button role="tab" id="tab-move" aria-controls="page-move"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M4 8l8 2 8-2M12 10v5M12 15l-4 6M12 15l4 6"/></svg>Movement</button>
+  <button role="tab" id="tab-keys" aria-controls="page-keys"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>Keyboard</button>
+  <button role="tab" id="tab-view" aria-controls="page-view"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>View</button>
+</nav>
 
+<aside class="panel">
   <section id="page-setup" role="tabpanel" aria-labelledby="tab-setup">
+    <h2>Setup</h2>
     <label class="field" for="userQuery">Avatar</label>
-    <input id="userQuery" type="search" placeholder="Vortex username or ID" autocomplete="off">
+    <input id="userQuery" type="search" placeholder="Search a Vortex name or ID" autocomplete="off">
     <ul id="userResults" class="results"></ul>
     <p id="userMsg" class="note"></p>
 
+    <h3>Camera and mic</h3>
     <label class="field" for="cameraSelect">Webcam</label>
     <select id="cameraSelect"><option value="">Default webcam</option></select>
-
     <label class="field" for="micSelect">Microphone</label>
     <select id="micSelect"><option value="">Default microphone</option></select>
+    <label class="check"><span>Turn both on when this page opens</span><input id="autoStart" type="checkbox"></label>
 
-    <label class="check"><input id="autoStart" type="checkbox"> Turn on camera and mic when this page opens</label>
-
-    <label class="field" for="obsUrl">OBS link</label>
+    <h3>OBS</h3>
+    <label class="field" for="obsUrl">Browser source link</label>
     <div class="row">
       <input id="obsUrl" type="text" readonly>
       <button id="copyUrl">Copy</button>
     </div>
-    <p class="note">In OBS, add a Browser source and paste this link. Keep this page open while you stream.</p>
+    <p class="note">Add a Browser source in OBS and paste this link. Keep this page open while you stream.</p>
   </section>
 
   <section id="page-voice" role="tabpanel" aria-labelledby="tab-voice">
+    <h2>Voice</h2>
     <label class="field" for="micThreshold">Mic trigger <output id="micThresholdOut"></output></label>
     <div class="meter"><div id="micLevel"></div><i id="micMark"></i></div>
     <input id="micThreshold" type="range" min="0.05" max="0.95" step="0.01">
     <p class="note">The bar should pass the line only when you talk.</p>
 
-    <div class="field">Face while talking <output id="talkFaceName"></output></div>
+    <h3>Face while talking <output id="talkFaceName"></output></h3>
     <div id="faceGrid" class="faces"></div>
   </section>
 
   <section id="page-move" role="tabpanel" aria-labelledby="tab-move">
-    <label class="field" for="reach">Arm reach <output id="reachOut"></output></label>
-    <input id="reach" type="range" min="0.6" max="1.6" step="0.05">
-    <label class="field" for="depth">Hands toward camera <output id="depthOut"></output></label>
-    <input id="depth" type="range" min="0" max="2" step="0.1">
-    <label class="field" for="bodyMove">Lean, turn and bounce <output id="bodyMoveOut"></output></label>
-    <input id="bodyMove" type="range" min="0" max="1.5" step="0.05">
-    <label class="field" for="follow">Move side to side <output id="followOut"></output></label>
-    <input id="follow" type="range" min="0" max="1.5" step="0.05">
+    <h2>Movement <button class="reset" data-reset="reach depth bodyMove follow smoothing mirror twist legs trackHands trackFace model">Reset</button></h2>
+    <label class="check"><span>Mirror my movement</span><input id="mirror" type="checkbox"></label>
     <label class="field" for="smoothing">Smoothing <output id="smoothingOut"></output></label>
     <input id="smoothing" type="range" min="0" max="1" step="0.05">
     <p class="note">Higher is steadier. Lower reacts faster.</p>
 
-    <label class="check"><input id="mirror" type="checkbox"> Mirror my movement</label>
-    <label class="check"><input id="twist" type="checkbox"> Turn arms with my wrists</label>
-    <label class="check"><input id="trackHands" type="checkbox"> Track hands</label>
-    <label class="check"><input id="legs" type="checkbox"> Move legs when my knees are in view</label>
-    <label class="check"><input id="trackFace" type="checkbox"> Track head from my face</label>
+    <h3>Arms</h3>
+    <label class="field" for="reach">Reach <output id="reachOut"></output></label>
+    <input id="reach" type="range" min="0.6" max="1.6" step="0.05">
+    <label class="field" for="depth">Toward the camera <output id="depthOut"></output></label>
+    <input id="depth" type="range" min="0" max="2" step="0.1">
+    <label class="check"><span>Turn arms with my wrists</span><input id="twist" type="checkbox"></label>
 
+    <h3>Body</h3>
+    <label class="field" for="bodyMove">Lean, turn and bounce <output id="bodyMoveOut"></output></label>
+    <input id="bodyMove" type="range" min="0" max="1.5" step="0.05">
+    <label class="field" for="follow">Side to side <output id="followOut"></output></label>
+    <input id="follow" type="range" min="0" max="1.5" step="0.05">
+    <label class="check"><span>Move legs when my knees are in view</span><input id="legs" type="checkbox"></label>
+
+    <h3>Tracking</h3>
     <label class="field" for="model">Tracking quality</label>
     <select id="model">
       <option value="auto">Automatic</option>
@@ -85,25 +79,105 @@
       <option value="full">Balanced</option>
       <option value="lite">Fast (slower PCs)</option>
     </select>
-    <button class="reset" data-reset="reach depth bodyMove follow smoothing mirror twist legs trackHands trackFace model">Reset movement</button>
+    <label class="check"><span>Track hands</span><input id="trackHands" type="checkbox"></label>
+    <label class="check"><span>Track head from my face</span><input id="trackFace" type="checkbox"></label>
+  </section>
+
+  <section id="page-keys" role="tabpanel" aria-labelledby="tab-keys">
+    <h2>Keyboard <button class="reset" data-reset="keyForm keyLanguage keyEffect keyColor keyColor2 keySpeed keyBright keyGlow keyStrip keyCase keyCaps keySides keyEnter keySize keySide keyHeight keyTurned">Reset</button></h2>
+    <p id="keyOffNote" class="note">The keyboard is off. <button id="keyOnHere" class="link">Turn it on</button></p>
+    <label class="check"><span>Hide which keys I press</span><input id="keyHide" type="checkbox"></label>
+    <p class="note">Viewers could read what you type. Turn this on, or the keyboard off, before you type a password.</p>
+
+    <h3>Style</h3>
+    <div id="keyThemes" class="themes"></div>
+
+    <h3>Size and letters</h3>
+    <div class="choice forms" id="keyForm" role="group" aria-label="Keyboard size">
+      <button value="full">Full size</button>
+      <button value="tkl">No number pad</button>
+      <button value="75">Compact</button>
+      <button value="60">Small</button>
+    </div>
+    <label class="field" for="keyLanguage">Letters</label>
+    <select id="keyLanguage">
+      <option value="us">English (US)</option>
+      <option value="uk">English (UK)</option>
+      <option value="jp">Japanese</option>
+      <option value="de">German</option>
+      <option value="fr">French</option>
+      <option value="es">Spanish</option>
+    </select>
+
+    <details>
+      <summary>Lighting</summary>
+      <label class="field" for="keyEffect">Effect</label>
+      <select id="keyEffect">
+        <option value="still">One color</option>
+        <option value="blend">Two colors</option>
+        <option value="rainbow">Rainbow</option>
+        <option value="wave">Rainbow wave</option>
+        <option value="cycle">Color cycle</option>
+        <option value="breathe">Breathing</option>
+        <option value="twinkle">Twinkle</option>
+        <option value="press">Light up when pressed</option>
+        <option value="ripple">Ripple when pressed</option>
+        <option value="off">Off</option>
+      </select>
+      <div class="colors">
+        <label id="keyColorRow"><input id="keyColor" type="color">Color</label>
+        <label id="keyColor2Row"><input id="keyColor2" type="color">Second color</label>
+      </div>
+      <div id="keySpeedRow">
+        <label class="field" for="keySpeed">Speed <output id="keySpeedOut"></output></label>
+        <input id="keySpeed" type="range" min="0.25" max="3" step="0.05">
+      </div>
+      <label class="field" for="keyBright">Brightness <output id="keyBrightOut"></output></label>
+      <input id="keyBright" type="range" min="0.1" max="1.5" step="0.05">
+      <label class="check"><span>Light between the keys</span><input id="keyGlow" type="checkbox"></label>
+      <label class="check"><span>Light strip around the case</span><input id="keyStrip" type="checkbox"></label>
+    </details>
+    <details>
+      <summary>Colors</summary>
+      <div class="colors">
+        <label><input id="keyCaps" type="color">Letter keys</label>
+        <label><input id="keySides" type="color">Other keys</label>
+        <label><input id="keyEnter" type="color">Esc and Enter</label>
+        <label><input id="keyCase" type="color">Case</label>
+      </div>
+    </details>
+    <details>
+      <summary>Position</summary>
+      <label class="field" for="keySize">Size <output id="keySizeOut"></output></label>
+      <input id="keySize" type="range" min="0.6" max="1.4" step="0.05">
+      <label class="field" for="keySide">Left / right <output id="keySideOut"></output></label>
+      <input id="keySide" type="range" min="-3" max="3" step="0.1">
+      <label class="field" for="keyHeight">Up / down <output id="keyHeightOut"></output></label>
+      <input id="keyHeight" type="range" min="-1.5" max="1.5" step="0.1">
+      <label class="check"><span>Turn it toward the viewers</span><input id="keyTurned" type="checkbox"></label>
+    </details>
   </section>
 
   <section id="page-view" role="tabpanel" aria-labelledby="tab-view">
-    <div class="field">Show</div>
+    <h2>View <button class="reset" data-reset="framing zoom lift">Reset</button></h2>
     <div class="choice" id="framing" role="group" aria-label="Show">
-      <button value="full">Full body</button>
-      <button value="upper">Upper body</button>
+      <button value="full"><svg viewBox="0 0 40 40"><rect x="15" y="4" width="10" height="9" rx="2"/><rect x="14" y="14" width="12" height="12"/><rect x="8" y="14" width="5" height="12"/><rect x="27" y="14" width="5" height="12"/><rect x="14" y="27" width="5.5" height="10"/><rect x="20.5" y="27" width="5.5" height="10"/></svg>Full body</button>
+      <button value="upper"><svg viewBox="0 0 40 40"><rect x="12" y="4" width="16" height="14" rx="3"/><rect x="10" y="20" width="20" height="17"/><rect x="1" y="20" width="8" height="17"/><rect x="31" y="20" width="8" height="17"/></svg>Upper body</button>
     </div>
     <label class="field" for="zoom">Zoom <output id="zoomOut"></output></label>
     <input id="zoom" type="range" min="0.5" max="2.5" step="0.05">
     <label class="field" for="lift">Up / down <output id="liftOut"></output></label>
     <input id="lift" type="range" min="-3" max="3" step="0.1">
-    <button class="reset" data-reset="framing zoom lift">Reset view</button>
+    <p class="note">You can also scroll on the avatar to zoom, and drag it up or down.</p>
   </section>
 </aside>
 
 <main class="view">
   <canvas id="stage"></canvas>
+  <header>
+    <h1>VorTuber</h1>
+    <span id="linkStatus" class="status">Connecting…</span>
+  </header>
   <div id="count" class="count" hidden></div>
   <div class="cam" hidden>
     <div class="picture">
@@ -115,6 +189,18 @@
       <button id="peek" title="Your picture only shows while you hold this">Hold to show me</button>
       <button id="calibrate" title="Look straight at the camera with your arms down">Calibrate</button>
       <button id="resetCal" title="Undo the calibration">Undo</button>
+    </div>
+  </div>
+  <div class="bottom">
+    <div class="messages" aria-live="polite">
+      <p id="camMsg" class="note"></p>
+      <p id="micMsg" class="note"></p>
+      <p id="keyMsg" class="note"></p>
+    </div>
+    <div class="dock">
+      <button id="camToggle" class="switch" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 11l6-4v10l-6-4z"/></svg><b>Camera</b><span id="camState">Off</span></button>
+      <button id="micToggle" class="switch" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><b>Mic</b><span id="talkPill">Off</span></button>
+      <button id="keyToggle" class="switch" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg><b>Keyboard</b><span id="keyState">Off</span></button>
     </div>
   </div>
 </main>
