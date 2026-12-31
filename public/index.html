@@ -64,6 +64,8 @@
     <input id="reach" type="range" min="0.6" max="1.6" step="0.05">
     <label class="field" for="depth">Hands toward camera <output id="depthOut"></output></label>
     <input id="depth" type="range" min="0" max="2" step="0.1">
+    <label class="field" for="bodyMove">Lean, turn and bounce <output id="bodyMoveOut"></output></label>
+    <input id="bodyMove" type="range" min="0" max="1.5" step="0.05">
     <label class="field" for="follow">Move side to side <output id="followOut"></output></label>
     <input id="follow" type="range" min="0" max="1.5" step="0.05">
     <label class="field" for="smoothing">Smoothing <output id="smoothingOut"></output></label>
@@ -73,15 +75,17 @@
     <label class="check"><input id="mirror" type="checkbox"> Mirror my movement</label>
     <label class="check"><input id="twist" type="checkbox"> Turn arms with my wrists</label>
     <label class="check"><input id="trackHands" type="checkbox"> Track hands</label>
+    <label class="check"><input id="legs" type="checkbox"> Move legs when my knees are in view</label>
     <label class="check"><input id="trackFace" type="checkbox"> Track head from my face</label>
 
     <label class="field" for="model">Tracking quality</label>
     <select id="model">
+      <option value="auto">Automatic</option>
       <option value="heavy">Best</option>
       <option value="full">Balanced</option>
       <option value="lite">Fast (slower PCs)</option>
     </select>
-    <button class="reset" data-reset="reach depth follow smoothing mirror twist trackHands trackFace model">Reset movement</button>
+    <button class="reset" data-reset="reach depth bodyMove follow smoothing mirror twist legs trackHands trackFace model">Reset movement</button>
   </section>
 
   <section id="page-view" role="tabpanel" aria-labelledby="tab-view">

@@ -7,17 +7,19 @@ import { startVoice } from './voice.js';
 const $ = (id) => document.getElementById(id);
 const STORE = 'vortuber:settings';
 const defaults = {
-  userId: 1, cameraId: '', mirror: true, model: 'heavy', trackHands: true, trackFace: true,
-  reach: 1, depth: 1, follow: 0.6, smoothing: 0.4, twist: true,
+  userId: 1, cameraId: '', mirror: true, model: 'auto', trackHands: true, trackFace: true,
+  reach: 1, depth: 1, follow: 0.6, bodyMove: 1, legs: true, smoothing: 0.4, twist: false,
   framing: 'full', zoom: 1, lift: 0,
   micId: '', micThreshold: 0.45, talkFace: 354, autoStart: false, tab: 'setup',
 };
 const S = { ...defaults, ...readStore() };
 if (!S.v2) { S.model = 'heavy'; S.v2 = true; } // upgrade older saved settings to the best model
+if (!S.v4) { if (S.model === 'heavy') S.model = 'auto'; S.v4 = true; } // Automatic starts at the best one
+if (!S.v3) { S.twist = false; S.v3 = true; } // arms follow the arm line now, so the wrist twist starts off
 function readStore() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch {} }
 
-const stage = createStage($('stage'), { transparent: true });
+const stage = createStage($('stage'), { transparent: true, maxFps: 30 });
 const link = createLink(() => {});
 link.onStatus((ok) => {
   $('linkStatus').textContent = ok ? 'Connected' : 'VorTuber is not running';
@@ -115,11 +117,12 @@ const pct = (v) => `${Math.round(v * 100)}%`;
 bindRange('reach', pct, pushTracker);
 bindRange('depth', pct, pushTracker);
 bindRange('follow', pct, pushTracker);
+bindRange('bodyMove', pct, pushTracker);
 bindRange('smoothing', pct, () => { pushTracker(); applyView(); });
 bindRange('zoom', (v) => `${v.toFixed(2)}×`, applyView);
 bindRange('lift', (v) => v.toFixed(1), applyView);
 
-for (const id of ['mirror', 'twist']) {
+for (const id of ['mirror', 'twist', 'legs']) {
   $(id).checked = S[id];
   $(id).addEventListener('change', () => { S[id] = $(id).checked; save(); pushTracker(); syncMirror(); });
 }
@@ -272,7 +275,8 @@ async function startCamera() {
         quality: S.model, hands: S.trackHands, face: S.trackFace,
         onStatus: (m) => { if (m && run === camRun) $('camMsg').textContent = `${m} The first time takes a little longer.`; },
       });
-      if (run !== camRun) return;
+      if (run !== camRun) { made.close(); return; }
+      if (tracker) tracker.close();
       tracker = made;
       trackerModel = want;
     } catch (e) {
@@ -287,36 +291,66 @@ async function startCamera() {
   $('camMsg').textContent = '';
   showCamera('On');
   running = true;
-  tick();
+  watchFrames();
 }
 
 function pushTracker() {
   if (!tracker) return;
-  Object.assign(tracker.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, follow: S.follow, twist: S.twist, smoothing: S.smoothing });
+  Object.assign(tracker.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, smoothing: S.smoothing });
+}
+
+// Track the newest webcam picture as soon as the last one is done, instead of waiting for the next.
+let newFrame = false;
+let shown = 0; // pictures the webcam has sent so far
+let shownAt = 0;
+function watchFrames() {
+  const run = camRun;
+  const wait = (video.requestVideoFrameCallback || window.requestAnimationFrame).bind(video.requestVideoFrameCallback ? video : window);
+  frames = 0;
+  fpsAt = performance.now();
+  shownAt = 0;
+  (function next(_, info) {
+    if (!running || run !== camRun) return;
+    if (info) { shown = info.presentedFrames; if (!shownAt) shownAt = shown; }
+    newFrame = true;
+    tick();
+    wait(next);
+  })();
 }
 
 let frames = 0;
 let fpsAt = performance.now();
 let lastSent = 0;
-function tick() {
-  if (!running) return;
-  const next = () => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick));
-  const r = tracker.detect(video);
+async function tick() {
+  if (!running || !newFrame || !tracker.ready()) return;
+  newFrame = false;
+  const run = camRun;
+  const r = await tracker.detect(video);
+  if (run !== camRun || !running) return; // stopped meanwhile
   const pose = r ? r.pose : null;
   stage.setPose(pose);
   const now = performance.now();
   if (now - lastSent > 30) {
     lastSent = now;
-    link.send({ type: 'pose', pose: pose && { body: pose.body, head: pose.head, arms: pose.arms } });
+    link.send({ type: 'pose', pose: pose && { body: pose.body, head: pose.head, arms: pose.arms, crossed: pose.crossed, legs: pose.legs } });
   }
   drawSkeleton(r);
   frames++;
   if (now - fpsAt > 1000) {
-    $('fps').textContent = `${Math.round((frames * 1000) / (now - fpsAt))} fps${r ? '' : ' · step into view'}`;
+    const fps = Math.round((frames * 1000) / (now - fpsAt));
+    // When it's slow, say whether the webcam or the PC is holding it back.
+    const sent = Math.round(((shown - shownAt) * 1000) / (now - fpsAt));
+    shownAt = shown;
+    let hint = '';
+    if (!r) hint = 'step into view';
+    else if (fps < 20 && sent < 20) hint = `webcam only sends ${sent} fps, add light`;
+    else if (fps < 15) hint = S.model === 'auto' || S.model === 'lite' ? 'PC is busy' : 'PC is busy, set quality to Automatic';
+    else if (r.pose.raw.cutOff) hint = 'move back, shoulders are cut off';
+    $('fps').textContent = `${fps} fps${hint && ` · ${hint}`}`;
     frames = 0;
     fpsAt = now;
   }
-  next();
+  tick();
 }
 
 function drawSkeleton(r) {
@@ -488,11 +522,11 @@ if (new URLSearchParams(location.search).get('demo')) {
     const t = (performance.now() - t0) / 1000;
     const wave = Math.sin(t * 4);
     const pose = {
-      body: { x: Math.sin(t * 0.5) * 0.3, roll: Math.sin(t) * 0.08, yaw: Math.sin(t * 0.7) * 0.2 },
+      body: { x: Math.sin(t * 0.5) * 0.3, roll: Math.sin(t) * 0.08, yaw: Math.sin(t * 0.7) * 0.2, y: Math.sin(t * 2) * 0.03, pitch: Math.sin(t * 0.8) * 0.2 },
       head: { yaw: Math.sin(t * 0.9) * 0.4, pitch: Math.sin(t * 1.3) * 0.2, roll: Math.sin(t * 1.1) * 0.15 },
       arms: [
-        { on: true, rel: [-0.3, 0.9, 0.2], d: [-0.2 + wave * 0.5, 1, 0], s: [0, 0, 1] },
-        { on: true, rel: [0.6 + Math.sin(t * 2) * 0.3, -0.3, 0.6], d: [0.8, 0.3, 0.3], s: [0, 1, 0] },
+        { on: true, rel: [-1, 0.9, 0.2], d: [-0.2 + wave * 0.5, 1, 0], s: [0, 0, 1] },
+        { on: true, rel: [1.5 + Math.sin(t * 2) * 0.5, -0.3, 0.6], d: [0.8, 0.3, 0.3], s: [0, 1, 0] },
       ],
     };
     stage.setPose(pose);

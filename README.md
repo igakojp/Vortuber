@@ -31,7 +31,8 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 
 - **Camera is busy:** most webcams only work in one app at a time. Remove the webcam from OBS or pick another one.
 - **Face changes when you're quiet:** raise the mic trigger in **Voice**.
-- **Low fps:** pick a faster tracking quality in **Movement**.
+- **Avatar leans when you sit normally:** click **Calibrate** again, or lower **Lean, turn and bounce** in **Movement**.
+- **Low fps:** the camera box says what is slow. For a slow PC, leave **Tracking quality** on **Automatic** or pick **Fast**. For a slow webcam, add light.
 - **No camera handy:** open http://localhost:7420/?demo=1 to make the avatar move by itself.
 
 ## Privacy

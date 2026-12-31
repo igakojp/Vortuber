@@ -1,6 +1,6 @@
 // Loads a Vortex avatar (body, colors, clothes, face, accessories) and poses it from tracking data.
 // Vortex bodies have a simple rig: HumanoidRootPart > Torso > Head / Right Arm / Left Arm / Right Leg / Left Leg.
-// The arms are "floating": each arm piece is placed where your hand is, pointing along your forearm,
+// The arms are "floating": each arm piece lies along the line from your elbow to your wrist,
 // so it is free to leave the shoulder. That keeps the hands on target even though Vortex arms are short and stiff.
 import * as THREE from '../vendor/three/three.module.js';
 import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
@@ -28,6 +28,8 @@ const PARTS = {
   head: /^head$/i,
   rarm: /^right.?arm$/i,
   larm: /^left.?arm$/i,
+  rleg: /^right.?leg$/i,
+  lleg: /^left.?leg$/i,
 };
 
 // Clothing pictures are painted over the body color using their own transparency.
@@ -112,7 +114,7 @@ function frameFrom(d, s) {
 const REST_FRAME = frameFrom(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1));
 const REST_FRAME_INV = REST_FRAME.clone().transpose();
 
-export function createStage(canvas, { transparent = true } = {}) {
+export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: transparent, premultipliedAlpha: false, preserveDrawingBuffer: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -136,7 +138,7 @@ export function createStage(canvas, { transparent = true } = {}) {
   // Live (smoothed) pose and the latest target pose.
   const restArm = () => ({ on: false, rel: null, d: new THREE.Vector3(0, -1, 0), s: new THREE.Vector3(0, 0, 1) });
   let target = null;
-  const live = { bodyX: 0, roll: 0, yaw: 0, hYaw: 0, hPitch: 0, hRoll: 0, arms: [restArm(), restArm()] };
+  const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], hYaw: 0, hPitch: 0, hRoll: 0, arms: [restArm(), restArm()] };
 
   function resize() {
     const w = canvas.clientWidth || canvas.width;
@@ -287,6 +289,7 @@ export function createStage(canvas, { transparent = true } = {}) {
 
     // Arms: which one is on the left of the screen, where its hand end and shoulder end are.
     let armLen = 2;
+    let armWidth = 1;
     const sides = [];
     for (const k of ['rarm', 'larm']) {
       const b = bones[k];
@@ -294,6 +297,7 @@ export function createStage(canvas, { transparent = true } = {}) {
       if (!box) continue;
       const c = box.getCenter(new THREE.Vector3());
       armLen = box.max.y - box.min.y;
+      armWidth = box.max.x - box.min.x;
       sides.push({
         key: k,
         x: c.x,
@@ -305,9 +309,22 @@ export function createStage(canvas, { transparent = true } = {}) {
     }
     sides.sort((a, b) => a.x - b.x); // [screen-left, screen-right]
 
+    // The body bends at the hips: the bottom middle of the torso. Each leg hangs from its own top.
+    const torsoBox = bones.torso && boxes.get(bones.torso);
+    const hip = torsoBox ? torsoBox.getCenter(new THREE.Vector3()).setY(torsoBox.min.y) : new THREE.Vector3(0, 2, 0);
+    const legs = ['rleg', 'lleg'].filter((k) => bones[k] && boxes.get(bones[k])).map((k) => {
+      const box = boxes.get(bones[k]);
+      return { key: k, top: box.getCenter(new THREE.Vector3()).setY(box.max.y) };
+    }).sort((a, b) => a.top.x - b.top.x); // [screen-left, screen-right]
+
+    // How far forward a hand must be to pass in front of the body, and where the head ends.
+    const size = (b) => (b && boxes.get(b) ? boxes.get(b).getSize(new THREE.Vector3()) : new THREE.Vector3(1, 1, 1));
+    const front = (Math.max(size(bones.torso).z, size(bones.head).z) + armWidth) / 2;
+    const headTop = bones.head && boxes.get(bones.head) ? boxes.get(bones.head).max.y : Infinity;
+
     if (avatar) scene.remove(avatar.group);
     scene.add(group);
-    avatar = { group, bones, rest, armLen, sides, type, headMats, face };
+    avatar = { group, bones, rest, armLen, armWidth, front, headTop, sides, hip, legs, type, headMats, face };
     showFace();
     live.arms = [restArm(), restArm()];
     resize();
@@ -329,20 +346,79 @@ export function createStage(canvas, { transparent = true } = {}) {
     b.quaternion.copy(local.multiply(r.q));
   }
 
-  // Place an arm in world space: its hand end at `hand`, pointing along d, twisted by s.
+  // Turn a body part by q (world axes) around a point of it, and put that point at `to`.
   const tmpM = new THREE.Matrix4();
-  function placeArm(side, hand, d, s) {
-    const b = avatar.bones[side.key];
-    const r = avatar.rest[side.key];
+  function placeBone(key, point, to, q) {
+    const b = avatar.bones[key];
+    const r = avatar.rest[key];
     if (!b || !r) return;
-    const rot = frameFrom(d, s).multiply(REST_FRAME_INV);
-    const q = new THREE.Quaternion().setFromRotationMatrix(rot);
     const worldQ = q.clone().multiply(r.worldQ);
-    const worldPos = hand.clone().add(r.worldPos.clone().sub(side.hand).applyQuaternion(q));
+    const worldPos = to.clone().add(r.worldPos.clone().sub(point).applyQuaternion(q));
     b.parent.updateWorldMatrix(true, false);
     tmpM.compose(worldPos, worldQ, r.worldScale);
     tmpM.premultiply(new THREE.Matrix4().copy(b.parent.matrixWorld).invert());
     tmpM.decompose(b.position, b.quaternion, b.scale);
+  }
+
+  // Place an arm in world space: its hand end at `hand`, pointing along d, twisted by s.
+  function placeArm(side, hand, d, s) {
+    const rot = frameFrom(d, s).multiply(REST_FRAME_INV);
+    placeBone(side.key, side.hand, hand, new THREE.Quaternion().setFromRotationMatrix(rot));
+  }
+
+  // The torso bends at the hips. The legs stay under it, turning only partly, unless they are tracked.
+  const DOWN = new THREE.Vector3(0, -1, 0);
+  function placeBody(legPose, k) {
+    const { hip, legs, group } = avatar;
+    const hipNow = hip.clone().add(group.position);
+    placeBone('torso', hip, hipNow, new THREE.Quaternion().setFromEuler(new THREE.Euler(live.pitch, live.yaw, live.roll, 'YXZ')));
+    const pelvis = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, live.yaw * 0.5, live.roll * 0.25, 'YXZ'));
+    legs.forEach((leg, i) => {
+      const want = legPose && legPose[i];
+      const goal = want && want.on
+        ? new THREE.Quaternion().setFromUnitVectors(DOWN, V(want.d).normalize()).multiply(pelvis)
+        : pelvis;
+      live.legs[i].slerp(goal, k);
+      placeBone(leg.key, leg.top, hipNow.clone().add(leg.top.clone().sub(hip).applyQuaternion(pelvis)), live.legs[i]);
+    });
+  }
+  // Vortex bodies are much wider than people. Between the shoulders, stretch the movement so the middle of
+  // your chest is the middle of the avatar; past the shoulders, use arm lengths (an arm is 1.75 shoulder widths).
+  function handX(x, half, L) {
+    const a = Math.abs(x);
+    return Math.sign(x) * (a < 0.5 ? a * 2 * half : half + ((a - 0.5) / 1.75) * L);
+  }
+
+  // Where both hands should go, in world space. An arm that is not tracked gives null.
+  function handGoals(arms, shoulders, crossed) {
+    const { armLen: L, armWidth, front, headTop, sides } = avatar;
+    if (sides.length < 2) return [null, null];
+    const midX = (shoulders[0].x + shoulders[1].x) / 2;
+    const half = (sides[1].x - sides[0].x) / 2;
+    const goals = shoulders.map((sh, i) => {
+      const a = arms && arms[i];
+      if (!a || !a.on) return null;
+      const x = handX(a.rel[0], half, L);
+      const g = new THREE.Vector3(midX + x, sh.y + a.rel[1] * L, sh.z + a.rel[2] * L);
+      // Keep hands that cross the body in front of it.
+      const inside = THREE.MathUtils.smoothstep(half - Math.abs(x), 0, half * 0.5);
+      const below = 1 - THREE.MathUtils.smoothstep(g.y, headTop, headTop + 0.6);
+      g.z = Math.max(g.z, lerp(g.z, sh.z + front, inside * below));
+      return g;
+    });
+    // Side by side, the two arms touch instead of sinking into each other. End to end, they may meet.
+    if (goals[0] && goals[1]) {
+      // Push mostly sideways, and keep each hand on its side until the arms are clearly crossed. Otherwise
+      // the smallest wobble would throw touching hands from one side to the other.
+      const apart = goals[1].clone().sub(goals[0]);
+      const order = crossed ? -1 : 1;
+      const between = apart.clone();
+      apart.set(order * Math.max(apart.x * order, 0.5 * armWidth), apart.y * 0.5, apart.z * 0.5).normalize();
+      const facing = Math.min(1, Math.abs(V(arms[0].d).sub(V(arms[1].d)).dot(apart)) / 2);
+      const push = (armWidth * (1 - facing) - between.dot(apart)) / 2;
+      if (push > 0) { goals[0].addScaledVector(apart, -push); goals[1].addScaledVector(apart, push); }
+    }
+    return goals;
   }
 
   function setPose(p) { target = p; }
@@ -385,6 +461,8 @@ export function createStage(canvas, { transparent = true } = {}) {
     const L = avatar.armLen;
 
     live.bodyX = lerp(live.bodyX, t ? t.body.x * L : 0, k);
+    live.bodyY = lerp(live.bodyY, t ? (t.body.y || 0) * L : 0, k);
+    live.pitch = lerp(live.pitch, t ? t.body.pitch || 0 : 0, k);
     live.roll = lerp(live.roll, t ? t.body.roll : 0, k);
     live.yaw = lerp(live.yaw, t ? t.body.yaw : 0, k);
     live.hYaw = lerp(live.hYaw, t ? t.head.yaw : 0, k);
@@ -393,17 +471,19 @@ export function createStage(canvas, { transparent = true } = {}) {
 
     const { bones, rest } = avatar;
     if (bones.root && rest.root) bones.root.position.copy(rest.root.pos);
-    avatar.group.position.x = live.bodyX;
-    turnBone('torso', new THREE.Euler(0, live.yaw, live.roll, 'YXZ'));
+    avatar.group.position.set(live.bodyX, live.bodyY, 0);
+    placeBody(t && t.legs, k);
     turnBone('head', new THREE.Euler(live.hPitch, live.hYaw, live.hRoll, 'YXZ'));
     avatar.group.updateMatrixWorld(true);
 
+    const shoulders = avatar.sides.map((side) => (bones.torso ? side.shoulderLocal.clone().applyMatrix4(bones.torso.matrixWorld) : side.shoulder.clone()));
+    const goals = handGoals(t && t.arms, shoulders, t && t.crossed);
     avatar.sides.forEach((side, i) => {
       const a = live.arms[i];
       const want = t && t.arms && t.arms[i];
-      const shoulderNow = bones.torso ? side.shoulderLocal.clone().applyMatrix4(bones.torso.matrixWorld) : side.shoulder.clone();
+      const shoulderNow = shoulders[i];
       const restRel = new THREE.Vector3(0, -L, 0);
-      const goalRel = want && want.on ? V(want.rel).multiplyScalar(L) : restRel;
+      const goalRel = goals[i] ? goals[i].clone().sub(shoulderNow) : restRel;
       const goalD = want && want.on ? V(want.d) : new THREE.Vector3(0, -1, 0);
       const goalS = want && want.on ? V(want.s) : new THREE.Vector3(0, 0, 1);
       if (!a.rel) a.rel = restRel.clone();
@@ -419,6 +499,7 @@ export function createStage(canvas, { transparent = true } = {}) {
   let last = performance.now();
   function loop(now) {
     requestAnimationFrame(loop);
+    if (maxFps && now - last < 1000 / maxFps - 4) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     step(dt);
