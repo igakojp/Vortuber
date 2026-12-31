@@ -470,10 +470,11 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   let painted = '';
   let board = null;
   let mouse = null;
-  // on: the hand belongs on the mouse, until it types something. holds: it got there, so the mouse moves. travel: how much it moved just now.
+  // on: the hand belongs on the mouse, unless it is typing. holds: it got there, so the mouse moves. travel: how much it moved just now.
   // x, y: where the mouse should be on its pad (0 to 1), at: where it is. push: extra movement while a game holds the pointer still.
   const pointer = { on: true, x: 0.5, y: 0.5, push: [0, 0], place: '', usedAt: -1e9, movedAt: -1e9,
     holds: false, at: [0.5, 0.5], travel: 0 };
+  const REST_AFTER = 1000; // ms without typing before the hand goes back to the mouse
   const mouseHand = () => (desk.turned === desk.mouseLeft ? 0 : 1); // on the screen: 0 is left
   const mouseColor = new THREE.Color();
   const typists = [0, 1].map(() => ({ grip: 'finger', typing: false, seenAt: -1e9, held: [], key: null, at: -1e9, tip: new THREE.Vector3() }));
@@ -571,7 +572,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     if (!board || !desk.on) { for (const p of typists) p.typing = false; return [null, null]; }
     board.step(dt, now);
     if (mouse && desk.mouse) {
-      if (!typists[mouseHand()].typing) pointer.on = true; // once the camera loses this hand, it takes the mouse
+      // The hand rests on the mouse: once the camera loses it, and a moment after the last key.
+      const resting = !typists[mouseHand()].held.length && now - Math.max(typists[0].at, typists[1].at) > REST_AFTER;
+      if (!typists[mouseHand()].typing || resting) pointer.on = true;
       if (!pointer.on) pointer.holds = false;
       for (const i of [0, 1]) pointer.push[i] *= Math.exp(-dt * 1.6);
       // It only moves once a hand is on it. A hand the camera sees is somewhere else, so then it moves by itself.

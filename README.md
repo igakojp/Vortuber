@@ -31,7 +31,7 @@ A hand the camera can see moves as usual, and a hand it can't see types. The **K
 Viewers could read what you type. Turn the keyboard off or tick **Hide which keys I press** before you type a password.
 Windows hides keys and clicks in programs that run as administrator. To show those too, quit VorTuber, right-click its icon on the desktop and pick **Run as administrator**.
 
-The avatar also uses a mouse, with every button and the wheel. Its hand stays on the mouse until that hand types something or the camera sees it. It follows your pointer over all your monitors, or only the one you're on, and it keeps moving in games that hold the pointer still. Turn it off under **Mouse** in the **Keyboard** tab.
+The avatar also uses a mouse, with every button and the wheel. Its hand rests on the mouse, unless that hand is typing or the camera sees it. It follows your pointer over all your monitors, or only the one you're on, and it keeps moving in games that hold the pointer still. Turn it off under **Mouse** in the **Keyboard** tab.
 
 ## OBS
 
