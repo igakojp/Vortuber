@@ -436,10 +436,27 @@ const texture = (c) => Object.assign(new THREE.CanvasTexture(c), { colorSpace: T
 const wrap = (v) => v - Math.floor(v);
 const tint = new THREE.Color();
 const hue = (h) => tint.setHSL(wrap(h), 1, 0.5);
-// Each effect sets `tint` for one key. o: { a, b: the two colors, t: seconds, width }.
+// Each effect sets `tint` for one light. k: { x, z, down, litAt, heat, hue }, where the last four are about presses.
+// o: { a, b: the two colors, t: seconds, now, fade, hits: the last presses, width, x0 and x1: where all lights start and end }.
+const mix = (o, on) => tint.copy(o.b).lerp(o.a, on);
+const noise = (v) => wrap(Math.sin(v * 12.9898) * 43758.5);
+const COOLING = 5000; // ms
+const heatOf = (k, now) => (k.heat || 0) * Math.exp((k.litAt - now) / COOLING);
+// Tell a light that its key or button was pressed.
+export function strike(k, now, hue) {
+  k.heat = Math.min(1.3, heatOf(k, now) + 0.24);
+  k.litAt = now;
+  k.hue = hue;
+}
+export function letGo(k, now) { k.heat = heatOf(k, now); k.litAt = now; }
+const ringOf = (k, o, hit) => {
+  const age = (o.now - hit.at) / o.fade;
+  const off = Math.hypot(k.x - hit.x, k.z - hit.z) - age * 170;
+  return Math.exp(-((off / 20) ** 2)) * Math.max(0, 1 - age / 2);
+};
 const EFFECTS = {
   still: (k, o) => tint.copy(o.a),
-  blend: (k, o) => tint.copy(o.a).lerp(o.b, k.x / o.width),
+  blend: (k, o) => tint.copy(o.a).lerp(o.b, Math.min(1, Math.max(0, k.x / o.width))),
   rainbow: (k, o) => hue(0.5 + (0.85 * k.x) / o.width),
   wave: (k, o) => hue(k.x / 330 + k.z / 900 - o.t * 0.35),
   cycle: (k, o) => hue(o.t * 0.12),
@@ -450,18 +467,41 @@ const EFFECTS = {
     return tint.copy(o.b).lerp(o.a, on);
   },
   press: (k, o) => tint.copy(o.b).lerp(o.a, k.down ? 1 : Math.exp((k.litAt - o.now) / o.fade)),
-  ripple: (k, o) => {
-    let on = 0;
-    for (const hit of o.hits) {
-      const age = (o.now - hit.at) / o.fade;
-      const off = Math.hypot(k.x - hit.x, k.z - hit.z) - age * 170;
-      on = Math.max(on, Math.exp(-((off / 20) ** 2)) * Math.max(0, 1 - age / 2));
-    }
-    return tint.copy(o.b).lerp(o.a, on);
+  ripple: (k, o) => mix(o, o.hits.reduce((on, hit) => Math.max(on, ringOf(k, o, hit)), 0)),
+  rainbowripple: (k, o) => {
+    let on = 0, from = 0;
+    for (const hit of o.hits) { const v = ringOf(k, o, hit); if (v > on) { on = v; from = hit.hue; } }
+    return hue(from + (o.now / o.fade) * 0.12).lerp(o.b, 1 - on);
+  },
+  splash: (k, o) => mix(o, o.hits.reduce((on, hit) => Math.max(on, Math.exp(-(((k.x - hit.x) ** 2 + (k.z - hit.z) ** 2) / 1500) - (o.now - hit.at) / o.fade)), 0)),
+  row: (k, o) => mix(o, o.hits.reduce((on, hit) => {
+    const age = (o.now - hit.at) / o.fade;
+    const there = Math.abs(k.z - hit.z) < 10 && Math.abs(k.x - hit.x) < 12 + age * 420;
+    return there ? Math.max(on, Math.exp(-age * 1.2)) : on;
+  }, 0)),
+  confetti: (k, o) => hue(k.hue ?? noise(k.x + k.z)).lerp(o.b, 1 - (k.down ? 1 : Math.exp((k.litAt - o.now) / (o.fade * 2)))),
+  heat: (k, o) => { const h = heatOf(k, o.now); return hue(0.62 * (1 - Math.min(1, h))).lerp(o.b, Math.max(0, 1 - h * 4)); },
+  swirl: (k, o) => hue(Math.atan2(k.z - 50, (k.x - o.width / 2) * 0.45) / (Math.PI * 2) + o.t * 0.25),
+  aurora: (k, o) => mix(o, 0.5 + 0.5 * Math.sin(k.x / 70 + o.t * 0.8 + Math.sin(k.z / 40 + o.t * 0.5) * 1.4)).multiplyScalar(0.6 + 0.4 * Math.sin(k.x / 110 - o.t * 0.6 + k.z / 60)),
+  rain: (k, o) => {
+    const own = noise(Math.floor(k.x / 19) + 3);
+    const off = wrap(o.t * (0.3 + 0.3 * own) + own * 7) * 230 - 30 - k.z; // how far the drop is past this light
+    return mix(o, off < -8 ? 0 : off < 0 ? 1 + off / 8 : Math.exp(-off / 26));
+  },
+  scan: (k, o) => mix(o, Math.exp(-(((k.x - o.x0 - Math.abs(wrap(o.t * 0.22) * 2 - 1) * (o.x1 - o.x0)) / 34) ** 2))),
+  fire: (k, o) => {
+    const flicker = Math.sin(k.x * 0.09 + o.t * 5 + 2 * Math.sin(o.t * 3.1 + k.x * 0.21)) * Math.sin(o.t * 7.3 + k.x * 0.05 + k.z * 0.07);
+    const h = Math.min(1, Math.max(0.03, k.z / 120 + 0.12 + flicker * 0.32));
+    return tint.setHSL(0.005 + 0.1 * h, 1, 0.5 * h ** 1.4);
   },
   off: () => tint.setRGB(0, 0, 0),
 };
-const MOVING = new Set(['wave', 'cycle', 'breathe', 'twinkle', 'press', 'ripple']);
+const STEADY = new Set(['still', 'blend', 'rainbow', 'off']);
+// Which settings change something in an effect: the color, the second color, the speed.
+export const EFFECT_USES = {
+  still: 'a', blend: 'ab', rainbow: '', aurora: 'abs', wave: 's', swirl: 's', cycle: 's', breathe: 'as', twinkle: 'abs', rain: 'abs', scan: 'abs', fire: 's',
+  press: 'abs', splash: 'abs', row: 'abs', ripple: 'abs', rainbowripple: 'bs', confetti: 'bs', heat: 'b',
+};
 
 // Every key has a column in the `lights` picture: its light in the first row, and in the second row the color of its
 // plastic, with whether that is pale.
@@ -527,7 +567,7 @@ function glowMesh(keys, uniforms) {
 }
 
 // The points around the edge of the case, close enough together for the light strip to change color smoothly.
-function edgePoints(x0, z0, x1, z1, r) {
+export function edgePoints(x0, z0, x1, z1, r) {
   const points = [];
   const corners = [[x0 + r, z0 + r, Math.PI], [x1 - r, z0 + r, 1.5 * Math.PI], [x1 - r, z1 - r, 0], [x0 + r, z1 - r, 0.5 * Math.PI]];
   corners.forEach(([cx, cz, a0], c) => {
@@ -613,7 +653,7 @@ export function drawKeyboard({ form = 'full', language = 'us', look = null }) {
       keys.map((k) => box(k.x - (k.wide * U) / 2 + 2, k.z - (k.tall * U) / 2 + 2, k.wide * U - 4, k.tall * U - 4, 2, 'fill="currentColor"')).join('')}</svg>`;
   }
   const s = keys.find((k) => k.code === '22');
-  const o = { a: new THREE.Color(look.color), b: new THREE.Color(look.color2), t: 1.3, now: 0, fade: 450, width: parts.width, hits: [{ x: s.x, z: s.z, at: -160 }] };
+  const o = { a: new THREE.Color(look.color), b: new THREE.Color(look.color2), t: 1.3, now: 0, fade: 450, width: parts.width, x0: 0, x1: parts.width, hits: [{ x: s.x, z: s.z, at: -160, hue: 0.8 }] };
   const plastic = (k) => (ENTER_KEYS.has(k.code) ? look.enterColor : SIDE_KEYS.has(k.code) ? look.sideColor : look.keyColor);
   return `<svg ${at}>${box(0, parts.back, parts.width, front - parts.back, 9, `fill="${look.caseColor}"`)}${keys.map((k) => {
     const lit = { ...k, down: ['11', '1e', '20', '25'].includes(k.code), litAt: -1e9 };
@@ -645,7 +685,8 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
 
   const lights = new THREE.DataTexture(new Float32Array(lit.length * 8), lit.length, 2, THREE.RGBAFormat, THREE.FloatType);
   const uniforms = { lights: { value: lights }, bright: { value: 1 }, leak: { value: 0 } };
-  const o = { a: new THREE.Color('#ffffff'), b: new THREE.Color('#000000'), t: 0, now: 0, fade: 450, width: parts.width, hits: [] };
+  const o = { a: new THREE.Color('#ffffff'), b: new THREE.Color('#000000'), t: 0, now: 0, fade: 450, width: parts.width, x0: 0, x1: parts.width, hits: [] };
+  let presses = 0;
   let look = { effect: 'still', speed: 1 };
   let stale = true; // the lights have to be worked out again
 
@@ -686,13 +727,25 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
       return byCode.get('39');
     },
     // The light something else would have if it stood at k.x, k.z.
-    lightAt: (k, target) => { o.now = performance.now(); return target.copy((EFFECTS[look.effect] || EFFECTS.still)(k, o)).multiplyScalar(look.bright || 1); },
+    // The light something next to the keyboard gets. k.x and k.z are measured like those of the keys.
+    // own: { a, b, speed, bright } when it doesn't share those with the keyboard.
+    lightAt(k, effect, own) {
+      const using = own ? { ...o, a: own.a, b: own.b, t: ((Date.now() % 1e8) / 1000) * own.speed, fade: 450 / own.speed } : o;
+      return (EFFECTS[effect] || EFFECTS.still)(k, using).multiplyScalar((own || look).bright || 1);
+    },
+    corner: { x: parts.width / 2, z: midZ }, // add this to a place in the group to measure it like the keys
+    span(x0, x1) { o.x0 = Math.min(0, x0); o.x1 = Math.max(parts.width, x1); },
+    // Something was pressed at x, z. Gives the next color for effects that use a new one every time.
+    hit(x, z, now) {
+      const hue = wrap(++presses * 0.382);
+      o.hits = [...o.hits.slice(-9), { x, z, at: now, hue }];
+      return hue;
+    },
     press(key, down, now) {
       key.down = down;
-      key.litAt = now;
-      if (!down) return;
+      if (!down) return letGo(key, now);
       key.until = now + 90; // long enough to see, even for a quick tap
-      o.hits = [...o.hits.slice(-9), { x: key.x, z: key.z, at: now }];
+      strike(key, now, this.hit(key.x, key.z, now));
     },
     // Where a finger touches a key, in the group's own space.
     touch: (key, target) => target.set(key.at.x - parts.width / 2, key.top - key.depth, key.at.z - midZ),
@@ -727,10 +780,10 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
       lights.dispose();
     },
     step(dt, now) {
-      if (stale || MOVING.has(look.effect)) {
-        o.now = now;
-        o.t = ((Date.now() % 1e8) / 1000) * look.speed; // by the clock, so the preview and OBS match
-        o.fade = 450 / look.speed;
+      o.now = now;
+      o.t = ((Date.now() % 1e8) / 1000) * look.speed; // by the clock, so the preview and OBS match
+      o.fade = 450 / look.speed;
+      if (stale || !STEADY.has(look.effect)) {
         const color = EFFECTS[look.effect];
         lit.forEach((k, i) => color(k, o).toArray(lights.image.data, i * 4));
         lights.needsUpdate = true;

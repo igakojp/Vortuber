@@ -28,9 +28,11 @@ export async function startVoice({ deviceId, threshold, onLevel, onTalk, onEnd }
   let talking = false;
   let loudAt = 0;
   let sentAt = 0;
+  let heardAt = performance.now();
   node.port.onmessage = ({ data }) => {
     const level = toLevel(data);
     const now = performance.now();
+    heardAt = now;
     onLevel(level);
     // A little lower to stay on than to turn on, so the face doesn't flicker at the line.
     if (level >= (talking ? threshold - 0.06 : threshold)) loudAt = now;
@@ -44,6 +46,8 @@ export async function startVoice({ deviceId, threshold, onLevel, onTalk, onEnd }
   stream.getAudioTracks()[0].addEventListener('ended', onEnd);
 
   return {
+    // The level keeps coming, also when it's quiet, as long as the microphone works.
+    alive: () => stream.getAudioTracks()[0].readyState === 'live' && performance.now() - heardAt < 5000,
     setThreshold(t) { threshold = t; },
     stop() {
       node.port.onmessage = null;

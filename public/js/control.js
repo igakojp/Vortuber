@@ -1,6 +1,7 @@
 // VorTuber control page: pick an avatar and a camera, track the body, and drive the preview + OBS overlays.
 import { createStage, searchUsers } from './avatar.js';
-import { drawKeyboard } from './keyboard.js';
+import { drawKeyboard, EFFECT_USES } from './keyboard.js';
+import { drawMouse, mouseParts, MOUSE_TYPES } from './mouse.js';
 import { createTracker, SKELETON, HAND_LINES } from './tracker.js';
 import { createLink } from './link.js';
 import { startVoice } from './voice.js';
@@ -14,11 +15,20 @@ const defaults = {
   framing: 'full', zoom: 1, lift: 0,
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
   keyForm: 'full', keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
+  keyLights: true, keyMouseLights: true, keyMouseEffect: 'same',
   keyMouse: true, keyMouseArea: 'all', keyMouseLeft: false, keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
+  mouseType: 'gaming', mouseSize: 1, mouseLong: 1, mouseWide: 1, mouseTall: 1,
+  mouseSides: '2', mouseBoth: false, mouseTop: '0', mouseFront: '0', mouseNumbers: false, mouseHoles: false, mouseGrip: false, mouseCable: false,
+  mouseMatch: true, mouseBody: '#1d1e20', mouseMain: '#1d1e20', mouseSide: '#2c2e31', mouseWheel: '#19191b', mouseBall: '#b3262b',
+  mousePad: 'rect', mousePadSize: 1, mousePadDesign: 'plain', mousePadColor: '#1c1d1f', mousePadColor2: '#3a3d42', mousePadLight: false,
+  mouseRing: true, mouseWheelLight: true, mouseLogo: false, mouseSideLight: false, mouseColor: '#ffffff', mouseColor2: '#101828', mouseSpeed: 1, mouseBright: 1,
   micId: '', micThreshold: 0.45, talkFace: 354, autoStart: false, tab: 'setup',
 };
 const stored = readStore();
 const S = { ...defaults, ...stored };
+// The mouse used to share the keyboard's strip and light colors.
+if (stored.mousePadLight === undefined) S.mousePadLight = S.keyStrip;
+if (stored.mouseColor === undefined) Object.assign(S, { mouseColor: S.keyColor, mouseColor2: S.keyColor2, mouseSpeed: S.keySpeed, mouseBright: S.keyBright });
 S.expressions = onlyVortex(S.expressions);
 // Expressions use Vortex's faces, which are numbers.
 function onlyVortex(list) {
@@ -30,6 +40,7 @@ if (!S.v4) { if (S.model === 'heavy') S.model = 'auto'; S.v4 = true; } // Automa
 if (!S.v3) { S.twist = false; S.v3 = true; } // arms follow the arm line now, so the wrist twist starts off
 if (S.keyRainbow) S.keyEffect = 'rainbow'; // it used to be a tick box
 delete S.keyRainbow;
+if (S.keyEffect === 'off') { S.keyEffect = 'still'; S.keyLights = S.keyMouseLights = false; } // it used to be an effect
 function readStore() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch {} }
 
@@ -47,10 +58,17 @@ link.onStatus((ok) => {
 });
 
 const viewOf = () => ({ framing: S.framing, zoom: S.zoom, lift: S.lift, smoothing: S.smoothing * 0.6 });
+const mouseEffect = () => (S.keyMouseEffect === 'same' ? S.keyEffect : S.keyMouseEffect);
 const keyboardOf = () => ({
   on: S.keys, size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage,
-  effect: S.keyEffect, color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
+  effect: S.keyLights ? S.keyEffect : 'off', mouseEffect: S.keyMouseLights ? mouseEffect() : 'off', color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
   mouse: S.keyMouse, mouseArea: S.keyMouseArea, mouseLeft: S.keyMouseLeft,
+  mouseBuild: { type: S.mouseType, size: S.mouseSize, long: S.mouseLong, wide: S.mouseWide, tall: S.mouseTall, sides: S.mouseSides, both: S.mouseBoth, top: S.mouseTop, front: S.mouseFront,
+    holes: S.mouseHoles, grip: S.mouseGrip, cable: S.mouseCable, pad: S.mousePad, padSize: S.mousePadSize },
+  mouseLook: { match: S.mouseMatch, body: S.mouseBody, main: S.mouseMain, side: S.mouseSide, wheel: S.mouseWheel, ball: S.mouseBall, design: S.mousePadDesign, pad: S.mousePadColor, pad2: S.mousePadColor2,
+    ring: S.mouseRing, wheelLight: S.mouseWheelLight, logo: S.mouseLogo, sideLight: S.mouseSideLight, padLight: S.mousePadLight },
+  mouseLight: S.keyMouseEffect === 'same' ? null : { color: S.mouseColor, color2: S.mouseColor2, speed: S.mouseSpeed, bright: S.mouseBright },
+  mouseNumbers: S.mouseNumbers && !S.keyHide, // hidden keys are swapped for others
   caseColor: S.keyCase, keyColor: S.keyCaps, sideColor: S.keySides, enterColor: S.keyEnter,
 });
 function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf() }); }
@@ -109,7 +127,7 @@ $('userQuery').addEventListener('keydown', async (e) => {
 });
 
 // ---------- Tabs ----------
-const TABS = ['setup', 'voice', 'faces', 'move', 'keys', 'view'];
+const TABS = ['setup', 'voice', 'faces', 'move', 'keys', 'mouse', 'view'];
 function showTab(name) {
   S.tab = TABS.includes(name) ? name : 'setup';
   save();
@@ -204,21 +222,21 @@ function askKeys() {
   const shortcuts = S.expressions.filter((x) => x.keys).map((x) => ({ id: x.id, mods: x.keys.mods, code: x.keys.code }));
   link.send({ type: 'keys', on: S.keys, hide: S.keyHide, mouse: S.keyMouse, shortcuts, pause: recording });
 }
-function applyKeyboard() { syncEffect(); syncThemes(); stage.setKeyboard(keyboardOf()); sendConfig(); }
+function applyKeyboard() { syncEffect(); syncThemes(); syncMouse(); stage.setKeyboard(keyboardOf()); sendConfig(); }
 function showKeys(state, message = '') {
   const real = S.keys ? state : 'off';
   $('keyToggle').setAttribute('aria-pressed', String(S.keys));
   $('keyState').textContent = { on: 'On', starting: 'Starting…', error: 'Problem' }[real] || 'Off';
   $('keyMsg').classList.toggle('bad', real === 'error');
   $('keyMsg').textContent = real === 'error' ? message : '';
-  $('keyOffNote').hidden = S.keys;
+  $('keyOffNote').hidden = $('mouseOffNote').hidden = S.keys;
   if (state === 'error' && !S.keys && S.expressions.some((x) => x.keys)) faces.say(`Shortcuts don't work. ${message}`, true);
 }
 $('keyToggle').onclick = () => { S.keys = !S.keys; save(); showKeys(S.keys ? 'starting' : 'off'); askKeys(); applyKeyboard(); };
-$('keyOnHere').onclick = () => $('keyToggle').click();
+$('keyOnHere').onclick = $('mouseOnHere').onclick = () => $('keyToggle').click();
 showKeys(S.keys ? 'starting' : 'off');
 
-// Ready-made looks: [name, effect, light, second light, light strip, case, letter keys, other keys, Esc and Enter].
+// Ready-made looks: [name, effect or off, light, second light, light strip, case, letter keys, other keys, Esc and Enter].
 const THEMES = [
   ['Classic', 'still', '#ffffff', '#101828', false, '#28292c', '#1d1e20', '#1d1e20', '#1d1e20'],
   ['Rainbow', 'wave', '#ffffff', '#101828', true, '#1c1d1f', '#17181a', '#17181a', '#17181a'],
@@ -230,19 +248,21 @@ const THEMES = [
   ['Terminal', 'press', '#5dff8c', '#0b4a1c', false, '#111412', '#151a16', '#151a16', '#151a16'],
   ['Galaxy', 'twinkle', '#e0c4ff', '#4a18c8', true, '#17132a', '#1f1a38', '#2c2350', '#7446dc'],
   ['Honey', 'still', '#ffb52e', '#101828', false, '#232324', '#2a2a2c', '#e5a62a', '#e5a62a'],
+  ['Campfire', 'fire', '#ffffff', '#101828', true, '#1b1512', '#211a16', '#2b1f18', '#8a3412'],
+  ['Party', 'confetti', '#ffffff', '#1a1030', true, '#1d1a24', '#262230', '#262230', '#3a2f52'],
 ];
-const themeOf = ([, keyEffect, keyColor, keyColor2, keyStrip, keyCase, keyCaps, keySides, keyEnter]) => ({
-  keyEffect, keyColor, keyColor2, keyStrip, keyCase, keyCaps, keySides, keyEnter, keySpeed: 1, keyBright: 1, keyGlow: true });
+const themeOf = ([, effect, keyColor, keyColor2, keyStrip, keyCase, keyCaps, keySides, keyEnter]) => ({
+  keyLights: effect !== 'off', keyMouseLights: effect !== 'off', keyMouseEffect: 'same', keyEffect: effect === 'off' ? 'still' : effect, keyColor, keyColor2, keyStrip, mousePadLight: keyStrip, keyCase, keyCaps, keySides, keyEnter, keySpeed: 1, keyBright: 1, keyGlow: true });
 function syncThemes() {
   THEMES.forEach((t, i) => {
     const look = themeOf(t);
-    $('keyThemes').children[i].setAttribute('aria-pressed', String(Object.keys(look).every((id) => S[id] === look[id])));
+    $('keyThemes').children[i].setAttribute('aria-pressed', String(Object.keys(look).every((id) => /^(keyMouse|mouse)/.test(id) || S[id] === look[id])));
   });
 }
 $('keyThemes').replaceChildren(...THEMES.map((t) => {
   const b = document.createElement('button');
   const look = themeOf(t);
-  b.innerHTML = drawKeyboard({ form: '60', look: { effect: look.keyEffect, color: look.keyColor, color2: look.keyColor2, glow: true, caseColor: look.keyCase, keyColor: look.keyCaps, sideColor: look.keySides, enterColor: look.keyEnter } });
+  b.innerHTML = drawKeyboard({ form: '60', look: { effect: look.keyLights ? look.keyEffect : 'off', color: look.keyColor, color2: look.keyColor2, glow: true, caseColor: look.keyCase, keyColor: look.keyCaps, sideColor: look.keySides, enterColor: look.keyEnter } });
   b.append(t[0]);
   b.onclick = () => change(look);
   return b;
@@ -254,20 +274,94 @@ bindRange('keySide', (v) => v.toFixed(1), applyKeyboard);
 bindRange('keyHeight', (v) => v.toFixed(1), applyKeyboard);
 bindRange('keySpeed', pct, applyKeyboard);
 bindRange('keyBright', pct, applyKeyboard);
-for (const id of ['keyLanguage', 'keyEffect', 'keyColor', 'keyColor2', 'keyCase', 'keyCaps', 'keySides', 'keyEnter']) bindValue(id, applyKeyboard);
-for (const id of ['keyGlow', 'keyStrip', 'keyTurned']) bindCheck(id, applyKeyboard);
+$('keyMouseEffect').append(...[...$('keyEffect').children].map((group) => group.cloneNode(true)));
+for (const id of ['keyLanguage', 'keyMouseEffect', 'keyEffect', 'keyColor', 'keyColor2', 'keyCase', 'keyCaps', 'keySides', 'keyEnter']) bindValue(id, applyKeyboard);
+for (const id of ['keyLights', 'keyMouseLights', 'keyGlow', 'keyStrip', 'keyTurned']) bindCheck(id, applyKeyboard);
 bindChoice('keyForm', applyKeyboard);
-bindCheck('keyHide', askKeys);
-bindCheck('keyMouse', () => { syncMouse(); askKeys(); applyKeyboard(); });
+bindCheck('keyHide', () => { askKeys(); applyKeyboard(); });
+bindCheck('keyMouse', () => { askKeys(); applyKeyboard(); });
 bindCheck('keyMouseLeft', applyKeyboard);
 bindValue('keyMouseArea', applyKeyboard);
-function syncMouse() { $('keyMouseRows').hidden = !S.keyMouse; }
+
+// ---------- Mouse ----------
+// Ready-made colors: [name, body, main buttons, side buttons, wheel, ball, pad, second color of the pad, its design].
+const MOUSE_STYLES = [
+  ['Black', '#1d1e20', '#1d1e20', '#2c2e31', '#19191b', '#b3262b', '#1c1d1f', '#3a3d42', 'plain'],
+  ['White', '#eef0f2', '#ffffff', '#c9ced6', '#3a3d42', '#4d9bff', '#dfe3e8', '#b9c0ca', 'grid'],
+  ['Pink', '#f5b5c8', '#fbd3de', '#e2789a', '#d4587a', '#fff3f6', '#fbe3ea', '#f0a9bf', 'dots'],
+  ['Blue', '#1a3a5c', '#22507e', '#4d9bff', '#0f2236', '#00e0ff', '#12202e', '#1d4a70', 'waves'],
+  ['Red', '#201314', '#a3161c', '#a3161c', '#0f0f10', '#ff3b3b', '#1a1112', '#7a1418', 'split'],
+  ['Purple', '#2c2350', '#3b2f6b', '#8f63f0', '#17132a', '#c9a8ff', '#1f1a38', '#6a45c9', 'fade'],
+  ['Yellow', '#232324', '#f2c230', '#f2c230', '#232324', '#f2c230', '#232324', '#f2c230', 'stripes'],
+  ['Beige', '#d8cfb8', '#e4dcc8', '#a8a08e', '#8a8372', '#8a8372', '#6b7f8c', '#5b6e7a', 'plain'],
+];
+const styleOf = ([, mouseBody, mouseMain, mouseSide, mouseWheel, mouseBall, mousePadColor, mousePadColor2, mousePadDesign]) => ({ mouseMatch: false, mouseBody, mouseMain, mouseSide, mouseWheel, mouseBall, mousePadColor, mousePadColor2, mousePadDesign });
+$('mouseType').replaceChildren(...MOUSE_TYPES.map(({ id, name }) => {
+  const b = document.createElement('button');
+  b.value = id;
+  b.innerHTML = drawMouse(id);
+  b.append(name);
+  return b;
+}));
+$('mouseStyles').replaceChildren(...MOUSE_STYLES.map((t) => {
+  const b = document.createElement('button');
+  b.append(t[0]);
+  b.onclick = () => change(styleOf(t));
+  return b;
+}));
+const isBall = (type) => MOUSE_TYPES.some((t) => t.id === type && t.ball);
+let typeBefore = S.mouseType;
+bindChoice('mouseType', () => {
+  const p = mouseParts(S.mouseType);
+  // It starts with the buttons a real one has. A trackball doesn't need a pad.
+  const pad = isBall(S.mouseType) ? 'none' : isBall(typeBefore) && S.mousePad === 'none' ? 'rect' : S.mousePad;
+  typeBefore = S.mouseType;
+  change({ mouseSides: p.sides, mouseBoth: p.both, mouseTop: p.top, mouseFront: p.front, mouseHoles: p.holes, mouseGrip: p.grip, mouseCable: p.cable, mouseSideLight: p.sideLight, mousePad: pad });
+  applyKeyboard();
+});
+for (const id of ['mouseSize', 'mouseLong', 'mouseWide', 'mouseTall', 'mousePadSize', 'mouseSpeed', 'mouseBright']) bindRange(id, pct, applyKeyboard);
+for (const id of ['mouseSides', 'mouseTop', 'mouseFront', 'mousePad', 'mousePadDesign', 'mouseBody', 'mouseMain', 'mouseSide', 'mouseWheel', 'mouseBall', 'mousePadColor', 'mousePadColor2', 'mouseColor', 'mouseColor2']) bindValue(id, applyKeyboard);
+for (const id of ['mouseBoth', 'mouseNumbers', 'mouseHoles', 'mouseGrip', 'mouseCable', 'mouseMatch', 'mousePadLight', 'mouseRing', 'mouseWheelLight', 'mouseLogo', 'mouseSideLight']) bindCheck(id, applyKeyboard);
+let drawn = '';
+function syncMouse() {
+  $('keyMouseRows').hidden = !S.keyMouse;
+  if (drawn !== S.mouseType) {
+    drawn = S.mouseType;
+    MOUSE_STYLES.forEach((t, i) => {
+      const b = $('mouseStyles').children[i];
+      b.querySelector('svg')?.remove();
+      b.insertAdjacentHTML('afterbegin', drawMouse(S.mouseType, { body: t[1], main: t[2], side: t[3], wheel: t[4], ball: t[5] }));
+      b.querySelector('svg').style.background = t[6];
+    });
+  }
+  MOUSE_STYLES.forEach((t, i) => { const look = styleOf(t); $('mouseStyles').children[i].setAttribute('aria-pressed', String(Object.keys(look).every((id) => S[id] === look[id]))); });
+  const sides = Number(S.mouseSides);
+  $('mouseBothRow').hidden = !sides;
+  $('mouseNumbersRow').hidden = $('mouseNumbersNote').hidden = sides < 3;
+  $('mouseNumbersNote').textContent = S.keyHide ? "This doesn't work while your keys are hidden." : 'For mice whose side buttons type 1, 2, 3 and so on. The number keys on your keyboard then press them too.';
+  $('mouseColors').hidden = $('mousePadColors').hidden = S.mouseMatch;
+  $('mouseBallRow').hidden = !isBall(S.mouseType);
+  $('mousePadRows').hidden = S.mousePad === 'none';
+  $('mousePadColor2Row').hidden = S.mousePadDesign === 'plain';
+  const own = S.keyMouseEffect !== 'same', uses = own ? EFFECT_USES[S.keyMouseEffect] || '' : '';
+  $('mouseLightRows').hidden = !S.keyMouseLights;
+  $('mouseColorRow').hidden = !uses.includes('a');
+  $('mouseColor2Row').hidden = !uses.includes('b');
+  $('mouseSpeedRow').hidden = !uses.includes('s');
+  $('mouseBrightRow').hidden = !own;
+  $('mouseSideLightRow').hidden = !sides;
+  $('mousePadLightRow').hidden = S.mousePad === 'none';
+}
 syncMouse();
-// Only show the settings the picked effect uses.
+// Only show the settings the picked effects use.
 function syncEffect() {
-  $('keyColorRow').hidden = ['rainbow', 'wave', 'cycle', 'off'].includes(S.keyEffect);
-  $('keyColor2Row').hidden = !['blend', 'twinkle', 'press', 'ripple'].includes(S.keyEffect);
-  $('keySpeedRow').hidden = ['still', 'blend', 'rainbow', 'off'].includes(S.keyEffect);
+  const onMouse = S.keyMouse && S.keyMouseLights && S.keyMouseEffect === 'same'; // the mouse shares them
+  const uses = S.keyLights || onMouse ? EFFECT_USES[S.keyEffect] || '' : '';
+  $('keyEffectRow').hidden = !S.keyLights && !onMouse;
+  $('keyLightRows').hidden = !S.keyLights && !onMouse;
+  $('keyColorRow').hidden = !uses.includes('a');
+  $('keyColor2Row').hidden = !uses.includes('b');
+  $('keySpeedRow').hidden = !uses.includes('s');
 }
 
 for (const b of document.querySelectorAll('[data-reset]')) {
@@ -566,12 +660,17 @@ $('resetCal').onclick = () => { if (tracker) tracker.resetCalibration(); };
 // ---------- Voice: swap the face while speaking ----------
 let voice = null;
 let voiceRun = 0;
+let micOn = false; // turned on, also while it isn't connected
+let lostAt = 0; // since when the mic can't be used
+let retryTimer = 0;
+const RETRY_EVERY = 10000;
+const RETRY_FOR = 120000;
 
 function setTalking(on) {
   stage.setTalking(on);
   link.send({ type: 'talk', on });
-  $('talkPill').textContent = !voice ? 'Off' : on ? 'Talking' : 'On';
-  $('micToggle').setAttribute('aria-pressed', String(!!voice));
+  $('talkPill').textContent = !micOn ? 'Off' : !voice ? (lostAt ? 'Reconnecting…' : 'Starting…') : on ? 'Talking' : 'On';
+  $('micToggle').setAttribute('aria-pressed', String(micOn));
   $('micToggle').classList.toggle('talking', on);
 }
 
@@ -592,7 +691,10 @@ async function listMics() {
   if ([...sel.options].some((o) => o.value === S.micId)) sel.value = S.micId;
 }
 
-function stopMic() {
+function micMessage(text, bad = false) { $('micMsg').textContent = text; $('micMsg').classList.toggle('bad', bad); }
+
+function dropVoice() {
+  clearTimeout(retryTimer);
   voiceRun++;
   if (voice) voice.stop();
   voice = null;
@@ -601,46 +703,66 @@ function stopMic() {
   setTalking(false);
 }
 
-async function startMic() {
-  stopMic();
+function stopMic() {
+  micOn = false;
+  lostAt = 0;
+  dropVoice();
+}
+
+function startMic() {
+  micOn = true;
+  lostAt = 0;
+  micMessage('');
+  return connectMic();
+}
+
+async function connectMic() {
+  dropVoice();
   const run = voiceRun;
-  const msg = $('micMsg');
-  msg.classList.remove('bad');
-  msg.textContent = '';
-  $('talkPill').textContent = 'Starting…';
+  const starting = startVoice({
+    deviceId: S.micId,
+    threshold: S.micThreshold,
+    onLevel: (l) => {
+      if (run !== voiceRun) return;
+      $('micLevel').style.width = pct(l);
+      $('micToggle').style.setProperty('--level', Math.min(1, l));
+    },
+    onTalk: (on) => { if (run === voiceRun) setTalking(on); },
+    onEnd: () => { if (run === voiceRun) micLost('The microphone was disconnected.'); },
+  });
+  starting.then((v) => { if (run !== voiceRun) v.stop(); }, () => {}); // stopped or tried again while starting
   try {
-    const v = await startVoice({
-      deviceId: S.micId,
-      threshold: S.micThreshold,
-      onLevel: (l) => {
-        if (run !== voiceRun) return;
-        $('micLevel').style.width = pct(l);
-        $('micToggle').style.setProperty('--level', Math.min(1, l));
-      },
-      onTalk: (on) => { if (run === voiceRun) setTalking(on); },
-      onEnd: () => {
-        if (run !== voiceRun) return;
-        stopMic();
-        msg.classList.add('bad');
-        msg.textContent = 'The microphone was disconnected.';
-      },
-    });
-    if (run !== voiceRun) { v.stop(); return; } // stopped or restarted while starting
+    const v = await Promise.race([starting, new Promise((_, no) => setTimeout(() => no(new Error("it doesn't answer")), 9000))]);
+    if (run !== voiceRun) return;
     voice = v;
+    lostAt = 0;
     setTalking(false);
-    msg.textContent = '';
-    await listMics();
+    micMessage('');
+    await listMics().catch(() => {});
   } catch (e) {
     if (run !== voiceRun) return;
-    stopMic();
-    msg.classList.add('bad');
-    msg.textContent = e.name === 'NotAllowedError' ? blocked('microphone')
-      : e.name === 'OverconstrainedError' || e.name === 'NotFoundError' ? 'That microphone was not found. Pick another one.'
-      : `Microphone error: ${e.message || e.name}`;
+    micLost(e.name === 'NotAllowedError' ? blocked('microphone')
+      : e.name === 'OverconstrainedError' || e.name === 'NotFoundError' ? "That microphone isn't connected."
+      : `Microphone error: ${e.message || e.name}.`);
   }
 }
-$('micToggle').onclick = () => { $('micMsg').textContent = ''; if (voice) stopMic(); else startMic(); };
-$('micSelect').addEventListener('change', () => { S.micId = $('micSelect').value; save(); if (voice) startMic(); });
+
+// Keeps trying for a while, and then turns the mic off.
+function micLost(why) {
+  lostAt ||= performance.now();
+  dropVoice();
+  if (performance.now() - lostAt >= RETRY_FOR) {
+    stopMic();
+    return micMessage(`${why} It didn't come back in 2 minutes, so the mic is off now.`, true);
+  }
+  micMessage(`${why} Trying again every 10 seconds.`, true);
+  retryTimer = setTimeout(connectMic, RETRY_EVERY);
+}
+setInterval(() => { if (voice && !voice.alive()) micLost('The microphone stopped working.'); }, RETRY_EVERY);
+// Something was plugged in: don't wait for the next try.
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (micOn && lostAt) connectMic(); });
+$('micToggle').onclick = () => { micMessage(''); if (micOn) stopMic(); else startMic(); };
+$('micSelect').addEventListener('change', () => { S.micId = $('micSelect').value; save(); if (micOn) startMic(); });
 
 // ---------- Expressions ----------
 let vortexFaces = null;

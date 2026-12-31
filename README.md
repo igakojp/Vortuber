@@ -55,12 +55,20 @@ Other programs still get the keys too, so pick ones they don't use.
 ## Keyboard
 
 Click **Keyboard** under the avatar and the avatar presses the keys you press on your real keyboard, in any window (Windows only).
-A hand the camera can see moves as usual, and a hand it can't see types. The **Keyboard** tab has ready-made styles, and settings for the size, the language on the keys, the lighting and the colors.
+A hand the camera can see moves as usual, and a hand it can't see types. The **Keyboard** tab has ready-made styles, and settings for the size, the language on the keys, the lights and the colors.
+
+Under **Lights** you can pick an effect, such as fire, rain, or keys that light up, ripple or heat up when you press them. **Keyboard lights** turns them off.
 
 Viewers could read what you type. Turn the keyboard off or tick **Hide which keys I press** before you type a password.
 Windows hides keys and clicks in programs that run as administrator. To show those too, quit VorTuber, right-click its icon on the desktop and pick **Run as administrator**.
 
-The avatar also uses a mouse, with every button and the wheel. Its hand rests on the mouse, unless that hand is typing or the camera sees it. It follows your pointer over all your monitors, or only the one you're on, and it keeps moving in games that hold the pointer still. Turn it off under **Mouse** in the **Keyboard** tab.
+## Mouse
+
+The avatar also uses a mouse, with every button and the wheel. Its hand rests on the mouse, unless that hand is typing or the camera sees it. It follows your pointer over all your monitors, or only the one you're on, and it keeps moving in games that hold the pointer still.
+
+In the **Mouse** tab you can pick from 12 types, such as ergonomic, honeycomb, vertical, trackball or one with 12 side buttons, and change the size, shape, buttons, colors, lights and mouse pad. You can also turn the mouse off there.
+
+Windows only reports two side buttons. If your mouse has more and they type 1, 2, 3 and so on, turn on **Number keys press the side buttons**.
 
 ## OBS
 
@@ -77,6 +85,7 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 ## If something is off
 
 - **Camera is busy:** most webcams only work in one app at a time. Remove the webcam from OBS or pick another one.
+- **Mic stops working:** VorTuber tries to connect again every 10 seconds. If that doesn't work for 2 minutes, it turns the mic off. Plug it back in and click **Mic**.
 - **Face changes when you're quiet:** raise the mic trigger in **Voice**.
 - **Avatar leans when you sit normally:** click **Calibrate** again, or lower **Lean, turn and bounce** in **Movement**.
 - **Low fps:** the camera box says what is slow. For a slow PC, leave **Tracking quality** on **Automatic** or pick **Fast**. For a slow webcam, add light.

@@ -13,6 +13,7 @@
   <button role="tab" id="tab-faces" aria-controls="page-faces"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 9.5h.01M15.5 9.5h.01M8 14.5c1 1.4 2.4 2 4 2s3-.6 4-2"/></svg>Faces</button>
   <button role="tab" id="tab-move" aria-controls="page-move"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M4 8l8 2 8-2M12 10v5M12 15l-4 6M12 15l4 6"/></svg>Movement</button>
   <button role="tab" id="tab-keys" aria-controls="page-keys"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>Keyboard</button>
+  <button role="tab" id="tab-mouse" aria-controls="page-mouse"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></svg>Mouse</button>
   <button role="tab" id="tab-view" aria-controls="page-view"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>View</button>
 </nav>
 
@@ -102,21 +103,10 @@
   </section>
 
   <section id="page-keys" role="tabpanel" aria-labelledby="tab-keys">
-    <h2>Keyboard <button class="reset" data-reset="keyMouse keyMouseArea keyMouseLeft keyForm keyLanguage keyEffect keyColor keyColor2 keySpeed keyBright keyGlow keyStrip keyCase keyCaps keySides keyEnter keySize keySide keyHeight keyTurned">Reset</button></h2>
+    <h2>Keyboard <button class="reset" data-reset="keyLights keyForm keyLanguage keyEffect keyColor keyColor2 keySpeed keyBright keyGlow keyStrip keyCase keyCaps keySides keyEnter keySize keySide keyHeight keyTurned">Reset</button></h2>
     <p id="keyOffNote" class="note">The keyboard is off. <button id="keyOnHere" class="link">Turn it on</button></p>
     <label class="check"><span>Hide which keys I press</span><input id="keyHide" type="checkbox"></label>
     <p class="note">Viewers could read what you type. Turn this on, or the keyboard off, before you type a password.</p>
-
-    <h3>Mouse</h3>
-    <label class="check"><span>Show a mouse too</span><input id="keyMouse" type="checkbox"></label>
-    <div id="keyMouseRows">
-      <label class="field" for="keyMouseArea">The mouse pad covers</label>
-      <select id="keyMouseArea">
-        <option value="all">All my monitors together</option>
-        <option value="one">Only the monitor I'm on</option>
-      </select>
-      <label class="check"><span>Left-handed</span><input id="keyMouseLeft" type="checkbox"></label>
-    </div>
 
     <h3>Style</h3>
     <div id="keyThemes" class="themes"></div>
@@ -138,21 +128,39 @@
       <option value="es">Spanish</option>
     </select>
 
-    <details>
-      <summary>Lighting</summary>
+    <h3>Lights</h3>
+    <label class="check"><span>Keyboard lights</span><input id="keyLights" type="checkbox"></label>
+    <div id="keyEffectRow">
       <label class="field" for="keyEffect">Effect</label>
       <select id="keyEffect">
-        <option value="still">One color</option>
-        <option value="blend">Two colors</option>
-        <option value="rainbow">Rainbow</option>
-        <option value="wave">Rainbow wave</option>
-        <option value="cycle">Color cycle</option>
-        <option value="breathe">Breathing</option>
-        <option value="twinkle">Twinkle</option>
-        <option value="press">Light up when pressed</option>
-        <option value="ripple">Ripple when pressed</option>
-        <option value="off">Off</option>
+        <optgroup label="Steady">
+          <option value="still">One color</option>
+          <option value="blend">Two colors</option>
+          <option value="rainbow">Rainbow</option>
+        </optgroup>
+        <optgroup label="Moving">
+          <option value="wave">Rainbow wave</option>
+          <option value="swirl">Rainbow swirl</option>
+          <option value="cycle">Color cycle</option>
+          <option value="breathe">Breathing</option>
+          <option value="aurora">Northern lights</option>
+          <option value="twinkle">Twinkle</option>
+          <option value="rain">Rain</option>
+          <option value="scan">Scanner</option>
+          <option value="fire">Fire</option>
+        </optgroup>
+        <optgroup label="When you press something">
+          <option value="press">Light up</option>
+          <option value="confetti">A new color every time</option>
+          <option value="splash">Splash</option>
+          <option value="row">Whole row</option>
+          <option value="ripple">Ripple</option>
+          <option value="rainbowripple">Rainbow ripple</option>
+          <option value="heat">Heats up while you type</option>
+        </optgroup>
       </select>
+    </div>
+    <div id="keyLightRows">
       <div class="colors">
         <label id="keyColorRow"><input id="keyColor" type="color">Color</label>
         <label id="keyColor2Row"><input id="keyColor2" type="color">Second color</label>
@@ -165,7 +173,7 @@
       <input id="keyBright" type="range" min="0.1" max="1.5" step="0.05">
       <label class="check"><span>Light between the keys</span><input id="keyGlow" type="checkbox"></label>
       <label class="check"><span>Light strip around the case</span><input id="keyStrip" type="checkbox"></label>
-    </details>
+    </div>
     <details>
       <summary>Colors</summary>
       <div class="colors">
@@ -185,6 +193,92 @@
       <input id="keyHeight" type="range" min="-1.5" max="1.5" step="0.1">
       <label class="check"><span>Turn it toward the viewers</span><input id="keyTurned" type="checkbox"></label>
     </details>
+  </section>
+
+  <section id="page-mouse" role="tabpanel" aria-labelledby="tab-mouse">
+    <h2>Mouse <button class="reset" data-reset="keyMouse keyMouseArea keyMouseLeft keyMouseLights keyMouseEffect mouseType mouseSize mouseLong mouseWide mouseTall mouseSides mouseBoth mouseTop mouseFront mouseNumbers mouseHoles mouseGrip mouseCable mouseMatch mouseBody mouseMain mouseSide mouseWheel mouseBall mousePad mousePadSize mousePadDesign mousePadColor mousePadColor2 mousePadLight mouseRing mouseWheelLight mouseLogo mouseSideLight mouseColor mouseColor2 mouseSpeed mouseBright">Reset</button></h2>
+    <p id="mouseOffNote" class="note">The mouse shows together with the keyboard, which is off. <button id="mouseOnHere" class="link">Turn it on</button></p>
+    <label class="check"><span>Show a mouse</span><input id="keyMouse" type="checkbox"></label>
+    <div id="keyMouseRows">
+      <label class="check"><span>Left-handed</span><input id="keyMouseLeft" type="checkbox"></label>
+      <label class="field" for="keyMouseArea">The mouse pad covers</label>
+      <select id="keyMouseArea">
+        <option value="all">All my monitors together</option>
+        <option value="one">Only the monitor I'm on</option>
+      </select>
+
+      <h3>Type</h3>
+      <div class="choice mice" id="mouseType" role="group" aria-label="Mouse type"></div>
+
+      <h3>Buttons</h3>
+      <label class="field" for="mouseSides">Side buttons</label>
+      <select id="mouseSides"><option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="6">6</option><option value="9">9</option><option value="12">12</option></select>
+      <label class="check" id="mouseBothRow"><span>On both sides</span><input id="mouseBoth" type="checkbox"></label>
+      <label class="check" id="mouseNumbersRow"><span>Number keys press the side buttons</span><input id="mouseNumbers" type="checkbox"></label>
+      <p id="mouseNumbersNote" class="note"></p>
+      <label class="field" for="mouseTop">Buttons behind the wheel</label>
+      <select id="mouseTop"><option value="0">None</option><option value="1">1</option><option value="2">2</option></select>
+      <label class="field" for="mouseFront">Buttons next to the left button</label>
+      <select id="mouseFront"><option value="0">None</option><option value="1">1</option><option value="2">2</option></select>
+
+      <h3>Shape</h3>
+      <label class="field" for="mouseSize">Size <output id="mouseSizeOut"></output></label>
+      <input id="mouseSize" type="range" min="0.6" max="1.5" step="0.05">
+      <label class="field" for="mouseLong">Length <output id="mouseLongOut"></output></label>
+      <input id="mouseLong" type="range" min="0.7" max="1.3" step="0.05">
+      <label class="field" for="mouseWide">Width <output id="mouseWideOut"></output></label>
+      <input id="mouseWide" type="range" min="0.7" max="1.3" step="0.05">
+      <label class="field" for="mouseTall">Height <output id="mouseTallOut"></output></label>
+      <input id="mouseTall" type="range" min="0.6" max="1.4" step="0.05">
+      <label class="check"><span>Holes in the shell</span><input id="mouseHoles" type="checkbox"></label>
+      <label class="check"><span>Rubber grips</span><input id="mouseGrip" type="checkbox"></label>
+      <label class="check"><span>Cable</span><input id="mouseCable" type="checkbox"></label>
+
+      <h3>Colors</h3>
+      <label class="check"><span>Same as the keyboard</span><input id="mouseMatch" type="checkbox"></label>
+      <div id="mouseStyles" class="themes mice"></div>
+      <div id="mouseColors" class="colors">
+        <label><input id="mouseBody" type="color">Body</label>
+        <label><input id="mouseMain" type="color">Main buttons</label>
+        <label><input id="mouseSide" type="color">Other buttons</label>
+        <label><input id="mouseWheel" type="color">Wheel and cable</label>
+        <label id="mouseBallRow"><input id="mouseBall" type="color">Ball</label>
+      </div>
+
+      <h3>Mouse pad</h3>
+      <label class="field" for="mousePad">Shape</label>
+      <select id="mousePad"><option value="rect">Normal</option><option value="wide">Wide</option><option value="round">Round</option><option value="none">No mouse pad</option></select>
+      <div id="mousePadRows">
+      <label class="field" for="mousePadSize">Size <output id="mousePadSizeOut"></output></label>
+      <input id="mousePadSize" type="range" min="0.7" max="1.5" step="0.05">
+      <label class="field" for="mousePadDesign">Design</label>
+      <select id="mousePadDesign"><option value="plain">Plain</option><option value="grid">Grid</option><option value="dots">Dots</option><option value="waves">Waves</option><option value="stripes">Stripes</option><option value="split">Two halves</option><option value="fade">Fade</option></select>
+      <div id="mousePadColors" class="colors">
+        <label><input id="mousePadColor" type="color">Color</label>
+        <label id="mousePadColor2Row"><input id="mousePadColor2" type="color">Second color</label>
+      </div>
+      </div>
+
+      <h3>Lights</h3>
+      <label class="check"><span>Mouse lights</span><input id="keyMouseLights" type="checkbox"></label>
+      <div id="mouseLightRows">
+      <label class="field" for="keyMouseEffect">Effect</label>
+      <select id="keyMouseEffect"><option value="same">Same as the keyboard</option></select>
+      <div class="colors">
+        <label id="mouseColorRow"><input id="mouseColor" type="color">Color</label>
+        <label id="mouseColor2Row"><input id="mouseColor2" type="color">Second color</label>
+      </div>
+      <div id="mouseSpeedRow"><label class="field" for="mouseSpeed">Speed <output id="mouseSpeedOut"></output></label>
+      <input id="mouseSpeed" type="range" min="0.25" max="3" step="0.05"></div>
+      <div id="mouseBrightRow"><label class="field" for="mouseBright">Brightness <output id="mouseBrightOut"></output></label>
+      <input id="mouseBright" type="range" min="0.1" max="1.5" step="0.05"></div>
+      <label class="check"><span>Around the mouse</span><input id="mouseRing" type="checkbox"></label>
+      <label class="check"><span>Wheel</span><input id="mouseWheelLight" type="checkbox"></label>
+      <label class="check"><span>Logo, or through the holes</span><input id="mouseLogo" type="checkbox"></label>
+      <label class="check" id="mouseSideLightRow"><span>Side buttons</span><input id="mouseSideLight" type="checkbox"></label>
+      <label class="check" id="mousePadLightRow"><span>Around the mouse pad</span><input id="mousePadLight" type="checkbox"></label>
+      </div>
+    </div>
   </section>
 
   <section id="page-view" role="tabpanel" aria-labelledby="tab-view">

@@ -78,7 +78,8 @@ async function start({ dir, data }) {
   });
   app.on('will-quit', () => tray.destroy());
 
-  await win.loadURL(`${PAGE}/`);
+  // A reload while the page is still opening is fine.
+  await win.loadURL(`${PAGE}/`).catch((err) => { if (err.code !== 'ERR_ABORTED') throw err; });
   show();
   return { show, win };
 }

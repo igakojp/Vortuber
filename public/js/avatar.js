@@ -5,7 +5,7 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
 import { createKeyboard, makeReflections } from './keyboard.js';
-import { createMouse, PAD } from './mouse.js';
+import { createMouse } from './mouse.js';
 
 const API = '/vortex';
 const BASE_YAW = Math.PI; // Vortex models face -Z; turn them toward the camera
@@ -459,24 +459,26 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   const LEAN = 0.5;
   const desk = {
     on: false, size: 1, side: 0, height: 0, turned: false, form: 'full', language: 'us',
-    effect: 'still', color: '#ffffff', color2: '#101828', speed: 1, bright: 1, glow: true, strip: false, mouse: false, mouseLeft: false, mouseArea: 'all',
+    effect: 'still', color: '#ffffff', color2: '#101828', speed: 1, bright: 1, glow: true, strip: false, mouse: false, mouseLeft: false, mouseArea: 'all', mouseEffect: 'still',
+    mouseBuild: {}, mouseLook: {}, mouseLight: null, mouseNumbers: false, // see mouse.js
     caseColor: '#28292c', keyColor: '#1d1e20', sideColor: '#1d1e20', enterColor: '#1d1e20',
   };
   let reflections = null;
   const MODEL = ['form', 'language'];
-  const LOOK = ['effect', 'color', 'color2', 'speed', 'bright', 'glow', 'strip', 'caseColor', 'keyColor', 'sideColor', 'enterColor'];
-  const pick = (names) => names.map((n) => desk[n]).join('|');
+  const LOOK = ['effect', 'mouseEffect', 'mouseLook', 'color', 'color2', 'speed', 'bright', 'glow', 'strip', 'caseColor', 'keyColor', 'sideColor', 'enterColor'];
+  const pick = (names) => JSON.stringify(names.map((n) => desk[n]));
   let made = ''; // which keyboard `board` is, and how it was last painted
   let painted = '';
   let board = null;
   let mouse = null;
+  let mouseMade = ''; // which mouse it is
+  let mouseOwn = null; // its own light, when it isn't the keyboard's
   // on: the hand belongs on the mouse, unless it is typing. holds: it got there, so the mouse moves. travel: how much it moved just now.
   // x, y: where the mouse should be on its pad (0 to 1), at: where it is. push: extra movement while a game holds the pointer still.
   const pointer = { on: true, x: 0.5, y: 0.5, push: [0, 0], place: '', usedAt: -1e9, movedAt: -1e9,
     holds: false, at: [0.5, 0.5], travel: 0 };
   const REST_AFTER = 1000; // ms without typing before the hand goes back to the mouse
   const mouseHand = () => (desk.turned === desk.mouseLeft ? 0 : 1); // on the screen: 0 is left
-  const mouseColor = new THREE.Color();
   const typists = [0, 1].map(() => ({ grip: 'finger', typing: false, seenAt: -1e9, held: [], key: null, at: -1e9, tip: new THREE.Vector3() }));
 
   function setKeyboard(want) {
@@ -493,14 +495,25 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       painted = '';
     }
     if (!board) return;
-    if (desk.mouse && !mouse) { mouse = createMouse(reflections); painted = ''; }
+    const wanted = JSON.stringify([desk.mouseBuild, desk.mouseLeft]);
+    if (desk.mouse && mouseMade !== wanted) {
+      const old = mouse;
+      mouse = createMouse(reflections, desk.mouseBuild, desk.mouseLeft, old);
+      if (old) { old.group.removeFromParent(); old.dispose(); }
+      mouseMade = wanted;
+      painted = '';
+    }
+    const light = desk.mouseLight;
+    mouseOwn = light && { a: new THREE.Color(light.color), b: new THREE.Color(light.color2), speed: light.speed, bright: light.bright };
     if (mouse) {
       if (!mouse.group.parent) board.group.add(mouse.group);
       mouse.group.visible = desk.mouse;
-      mouse.group.position.set((board.halfWidth + 12 + PAD.width / 2) * (desk.mouseLeft ? -1 : 1), -17, board.half - PAD.depth / 2);
+      mouse.group.position.set((board.halfWidth + 12 + mouse.pad.width / 2) * (desk.mouseLeft ? -1 : 1), -17, board.half - mouse.pad.depth / 2);
+      Object.assign(mouse.from, { x: mouse.group.position.x + board.corner.x, z: mouse.group.position.z + board.corner.z });
+      board.span(desk.mouse ? mouse.from.x - mouse.pad.width / 2 : 0, desk.mouse ? mouse.from.x + mouse.pad.width / 2 : 0);
       if (!desk.mouse || !desk.on) mouse.release();
     }
-    if (painted !== pick(LOOK)) { board.paint(desk); if (mouse) mouse.paint(desk, desk.strip && desk.effect !== 'off'); painted = pick(LOOK); }
+    if (painted !== pick(LOOK)) { board.paint(desk); if (mouse) mouse.paint(desk); painted = pick(LOOK); }
     if (!desk.on || turned) { board.release(); for (const p of typists) { p.held = []; p.key = null; } }
     // It faces the avatar, or the viewer when turned around. Either way it leans toward the camera, so the keys
     // can be seen, and the letters are in front of the body, not the middle of the keyboard.
@@ -522,6 +535,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   }
 
   function pressKey(code, down) {
+    // Mice with many side buttons send the keys 1 to =.
+    const side = desk.mouseNumbers && desk.mouse && mouse ? parseInt(code, 16) - 2 : -1;
+    if (side >= 0 && side < mouse?.sides) return useMouse({ type: 'click', button: `n${side}`, down });
     const key = board && desk.on && board.find(code);
     if (!key) return;
     const now = performance.now();
@@ -545,7 +561,8 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     if (!mouse || !desk.on || !desk.mouse) return;
     const now = performance.now();
     if (m.type !== 'mouse') {
-      if (m.type === 'click') mouse.click(m.button, m.down, now); else mouse.scroll(m.by);
+      const hue = m.type === 'click' && !m.down ? 0 : board.hit(...mouse.spot(), now);
+      if (m.type === 'click') mouse.click(m.button, m.down, now, hue); else mouse.scroll(m.by, now, hue);
       pointer.on = true;
       pointer.usedAt = now;
       return;
@@ -579,9 +596,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       for (const i of [0, 1]) pointer.push[i] *= Math.exp(-dt * 1.6);
       // It only moves once a hand is on it. A hand the camera sees is somewhere else, so then it moves by itself.
       if (pointer.holds || !typists[mouseHand()].typing) pointer.at = [pointer.x, pointer.y].map((v, i) => THREE.MathUtils.clamp(v + pointer.push[i], 0, 1));
-      mouse.light.x = board.halfWidth * 2 + 100;
-      mouse.light.z = 100;
-      mouse.step(dt, ...pointer.at, board.lightAt(mouse.light, mouseColor));
+      mouse.step(dt, ...pointer.at, (light) => board.lightAt(light, desk.mouseEffect, mouseOwn));
     }
     const scale = board.group.scale.x;
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(board.group.quaternion);
