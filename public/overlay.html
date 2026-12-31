@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VorTuber overlay</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #msg { position: fixed; left: 12px; bottom: 12px; font: 600 14px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 3px #000; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="msg"></div>
+<script type="module">
+  // OBS Browser Source page: just the avatar on a transparent background.
+  // It gets the avatar choice and live movement from the VorTuber control page (through the local server).
+  // Optional URL settings: ?user=123  &framing=upper|full  &zoom=1.2
+  import { createStage } from './js/avatar.js';
+  import { createLink } from './js/link.js';
+
+  const params = new URLSearchParams(location.search);
+  const fixedUser = params.get('user');
+  const stage = createStage(document.getElementById('stage'), { transparent: true });
+  const msg = document.getElementById('msg');
+  const fixedView = {};
+  if (params.get('framing')) fixedView.framing = params.get('framing');
+  if (params.get('zoom')) fixedView.zoom = Number(params.get('zoom')) || 1;
+  stage.setView(fixedView);
+
+  let currentUser = null;
+  async function showUser(id) {
+    if (id == null || String(id) === String(currentUser)) return;
+    currentUser = id;
+    try { await stage.loadUser(id); msg.textContent = ''; }
+    catch (e) { msg.textContent = `VorTuber: ${e.message}`; currentUser = null; }
+  }
+  if (fixedUser) showUser(fixedUser);
+  else msg.textContent = 'VorTuber: waiting for the control page…';
+
+  let talkTimer = 0;
+  createLink((m) => {
+    if (m.type === 'pose') stage.setPose(m.pose);
+    else if (m.type === 'talk') {
+      stage.setTalking(m.on);
+      clearTimeout(talkTimer);
+      // The control page repeats "on" while you speak; if it goes away, don't get stuck talking.
+      if (m.on) talkTimer = setTimeout(() => stage.setTalking(false), 2500);
+    }
+    else if (m.type === 'config') {
+      stage.setView({ ...m.view, ...fixedView });
+      stage.setTalkFace(m.talkFace ?? null);
+      if (!fixedUser) showUser(m.userId);
+    }
+  });
+</script>
+</body>
+</html>

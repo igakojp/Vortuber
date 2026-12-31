@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VorTuber</title>
+<link rel="stylesheet" href="css/control.css">
+</head>
+<body>
+<aside class="panel">
+  <div class="top">
+    <header>
+      <h1>VorTuber</h1>
+      <span id="linkStatus" class="status">Connecting…</span>
+    </header>
+    <div class="switches">
+      <button id="camToggle" class="switch" aria-pressed="false"><b>Camera</b><span id="camState">Off</span></button>
+      <button id="micToggle" class="switch" aria-pressed="false"><b>Mic</b><span id="talkPill">Off</span></button>
+    </div>
+    <p id="camMsg" class="note"></p>
+    <p id="micMsg" class="note"></p>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-setup" aria-controls="page-setup">Setup</button>
+      <button role="tab" id="tab-voice" aria-controls="page-voice">Voice</button>
+      <button role="tab" id="tab-move" aria-controls="page-move">Movement</button>
+      <button role="tab" id="tab-view" aria-controls="page-view">View</button>
+    </div>
+  </div>
+
+  <section id="page-setup" role="tabpanel" aria-labelledby="tab-setup">
+    <label class="field" for="userQuery">Avatar</label>
+    <input id="userQuery" type="search" placeholder="Vortex username or ID" autocomplete="off">
+    <ul id="userResults" class="results"></ul>
+    <p id="userMsg" class="note"></p>
+
+    <label class="field" for="cameraSelect">Webcam</label>
+    <select id="cameraSelect"><option value="">Default webcam</option></select>
+
+    <label class="field" for="micSelect">Microphone</label>
+    <select id="micSelect"><option value="">Default microphone</option></select>
+
+    <label class="check"><input id="autoStart" type="checkbox"> Turn on camera and mic when this page opens</label>
+
+    <label class="field" for="obsUrl">OBS link</label>
+    <div class="row">
+      <input id="obsUrl" type="text" readonly>
+      <button id="copyUrl">Copy</button>
+    </div>
+    <p class="note">In OBS, add a Browser source and paste this link. Keep this page open while you stream.</p>
+  </section>
+
+  <section id="page-voice" role="tabpanel" aria-labelledby="tab-voice">
+    <label class="field" for="micThreshold">Mic trigger <output id="micThresholdOut"></output></label>
+    <div class="meter"><div id="micLevel"></div><i id="micMark"></i></div>
+    <input id="micThreshold" type="range" min="0.05" max="0.95" step="0.01">
+    <p class="note">The bar should pass the line only when you talk.</p>
+
+    <div class="field">Face while talking <output id="talkFaceName"></output></div>
+    <div id="faceGrid" class="faces"></div>
+  </section>
+
+  <section id="page-move" role="tabpanel" aria-labelledby="tab-move">
+    <label class="field" for="reach">Arm reach <output id="reachOut"></output></label>
+    <input id="reach" type="range" min="0.6" max="1.6" step="0.05">
+    <label class="field" for="depth">Hands toward camera <output id="depthOut"></output></label>
+    <input id="depth" type="range" min="0" max="2" step="0.1">
+    <label class="field" for="follow">Move side to side <output id="followOut"></output></label>
+    <input id="follow" type="range" min="0" max="1.5" step="0.05">
+    <label class="field" for="smoothing">Smoothing <output id="smoothingOut"></output></label>
+    <input id="smoothing" type="range" min="0" max="1" step="0.05">
+    <p class="note">Higher is steadier. Lower reacts faster.</p>
+
+    <label class="check"><input id="mirror" type="checkbox"> Mirror my movement</label>
+    <label class="check"><input id="twist" type="checkbox"> Turn arms with my wrists</label>
+    <label class="check"><input id="trackHands" type="checkbox"> Track hands</label>
+    <label class="check"><input id="trackFace" type="checkbox"> Track head from my face</label>
+
+    <label class="field" for="model">Tracking quality</label>
+    <select id="model">
+      <option value="heavy">Best</option>
+      <option value="full">Balanced</option>
+      <option value="lite">Fast (slower PCs)</option>
+    </select>
+    <button class="reset" data-reset="reach depth follow smoothing mirror twist trackHands trackFace model">Reset movement</button>
+  </section>
+
+  <section id="page-view" role="tabpanel" aria-labelledby="tab-view">
+    <div class="field">Show</div>
+    <div class="choice" id="framing" role="group" aria-label="Show">
+      <button value="full">Full body</button>
+      <button value="upper">Upper body</button>
+    </div>
+    <label class="field" for="zoom">Zoom <output id="zoomOut"></output></label>
+    <input id="zoom" type="range" min="0.5" max="2.5" step="0.05">
+    <label class="field" for="lift">Up / down <output id="liftOut"></output></label>
+    <input id="lift" type="range" min="-3" max="3" step="0.1">
+    <button class="reset" data-reset="framing zoom lift">Reset view</button>
+  </section>
+</aside>
+
+<main class="view">
+  <canvas id="stage"></canvas>
+  <div id="count" class="count" hidden></div>
+  <div class="cam" hidden>
+    <div class="picture">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <span id="fps"></span>
+    </div>
+    <div class="cambar">
+      <button id="peek" title="Your picture only shows while you hold this">Hold to show me</button>
+      <button id="calibrate" title="Look straight at the camera with your arms down">Calibrate</button>
+      <button id="resetCal" title="Undo the calibration">Undo</button>
+    </div>
+  </div>
+</main>
+
+<script type="module" src="js/control.js"></script>
+</body>
+</html>
