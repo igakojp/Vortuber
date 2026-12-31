@@ -2,18 +2,47 @@
 
 Move a Vortex avatar with your webcam and show it in OBS with no background.
 
-## Start
+**[Download VorTuber for Windows](https://github.com/igakojp/Vortuber/releases/latest/download/VorTuber-Setup.exe)**
 
-1. Run `VorTuber-Setup.exe` once. It installs VorTuber, puts it on your desktop and opens it.
-2. In **Setup**, search for your Vortex name and pick your webcam and mic.
-3. Click **Camera** and **Mic** under the avatar to turn them on.
-4. Click **Calibrate** under the camera picture and look straight ahead until it's done.
+You need a 64-bit Windows PC, a webcam and [OBS](https://obsproject.com). A microphone is optional.
 
-The tracking files download the first time you turn the camera on (about 50 MB) and are kept on your PC.
+## Setup
 
-Closing the window leaves VorTuber running in the background, with its icon next to the clock. Click the icon to open it again, or right-click it to quit.
+### 1. Install it
 
-Every time VorTuber opens, it gets the newest version from this GitHub repo. Without internet it opens the version you have.
+1. Download `VorTuber-Setup.exe` from the link above and open it.
+2. Windows may say it protected your PC, because the app isn't signed. Click **More info**, then **Run anyway**.
+3. VorTuber installs, puts an icon on your desktop and opens.
+
+### 2. Pick your avatar, webcam and mic
+
+1. In **Setup**, type your Vortex name under **Avatar** and click it in the list.
+2. Pick your webcam and microphone.
+3. Click **Camera** and **Mic** under the avatar. The first time, the camera takes a little longer, because the tracking files are downloaded (about 50 MB).
+4. Sit so your head and shoulders are in the picture. Click **Calibrate** under the camera picture, then look straight ahead with your arms down until it says **Done!**
+
+Turn on **Turn both on when VorTuber opens** if you don't want to click them every time.
+
+### 3. Add it to OBS
+
+1. In **Setup**, click **Copy** next to the browser source link.
+2. In OBS, click **+** under **Sources** and pick **Browser**.
+3. Paste the link into **URL**. Set **Width** and **Height** to your canvas size, such as 1920 and 1080, then click **OK**.
+
+Your avatar shows up with no background. If it doesn't, check that VorTuber is running, then right-click the source and refresh it.
+
+### 4. Extras
+
+- **Voice:** pick the face your avatar shows while you talk. If it changes when you're quiet, raise the mic trigger.
+- **Faces:** add expressions you turn on with a shortcut.
+- **Keyboard:** click **Keyboard** under the avatar to make it type and use a mouse along with you.
+- **View:** show the full body or only the upper body, and set the zoom.
+
+### Running and updating
+
+Closing the window leaves VorTuber running in the background, with its icon next to the clock. Your camera and mic stay on if you turned them on. Click the icon to open the window again, or right-click it and pick **Quit**.
+
+VorTuber gets the newest version by itself every time it starts. If it's already running, right-click its icon and pick **Restart and update**. Without internet it opens the version you have.
 
 ## Expressions
 
@@ -35,8 +64,7 @@ The avatar also uses a mouse, with every button and the wheel. Its hand rests on
 
 ## OBS
 
-Add a **Browser** source, paste `http://localhost:7420/overlay.html` and set it to your canvas size, such as 1920x1080.
-Keep VorTuber running while you stream. Its window can be closed.
+The link for OBS is `http://localhost:7420/overlay.html`. Keep VorTuber running while you stream. Its window can be closed.
 
 You can add these to the end of the link:
 
