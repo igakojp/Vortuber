@@ -97,6 +97,11 @@ const NUMBERS = [
 const SAME_AS = {
   54: 'e037', e046: 'e11d', 56: '2a', 73: '35', '7d': '2b', 70: 'e038', 79: '39', '7b': '39', 29: '1', e052: 'e053', e05c: 'e038',
   '3b': '2', '3c': '3', '3d': '4', '3e': '5', '3f': '6', 40: '7', 41: '8', 42: '9', 43: 'a', 44: 'b', 57: 'c', 58: 'd',
+  // Small keyboards have the arrows on the keys at the bottom right.
+  e048: '36', e04b: 'e05c', e050: 'e05d', e04d: 'e01d', 46: 'e11d', e037: 'd', e11d: 'c', e053: 'e', e047: '1a', e049: '1b', e04f: '27', e051: '28', 45: 'e',
+  // F13 to F24, and the media keys that aren't a button here.
+  64: '3b', 65: '3c', 66: '3d', 67: '3e', 68: '3f', 69: '40', '6a': '41', '6b': '42', '6c': '43', '6d': '44', '6e': '57', 76: '58',
+  e022: '3f', e024: '40', e010: '41', e019: '42', e020: '43', e02e: '44', e030: '57', e05e: 'e11d', e05f: 'e11d',
   '4f': '2', 50: '3', 51: '4', '4b': '5', '4c': '6', '4d': '7', 47: '8', 48: '9', 49: 'a', 52: 'b', 53: '34', '4a': 'c', e035: '35', e01c: '1c',
 };
 // Typed with the left hand. Space takes either, everything else the right.
@@ -108,9 +113,9 @@ const ENTER_KEYS = new Set(['1', '1c', 'e01c']);
 
 // The round buttons above the number pad: middle, half width and picture.
 const BUTTONS = [
-  { x: 312.5, z: 15.5, icon: 'game' }, { x: 351.5, z: 15.5, icon: 'light' }, { x: 396.5, z: 15.5, icon: 'mute' },
-  { x: 424.5, z: 15.5, half: 15, deep: 5.6, icon: 'volume' },
-  { x: 376, z: 36.5, icon: 'play' }, { x: 395.5, z: 36.5, icon: 'stop' }, { x: 415, z: 36.5, icon: 'back' }, { x: 434.5, z: 36.5, icon: 'next' },
+  { x: 312.5, z: 15.5, icon: 'game' }, { x: 351.5, z: 15.5, icon: 'light' }, { x: 396.5, z: 15.5, icon: 'mute', code: 'e020' },
+  { x: 424.5, z: 15.5, half: 15, deep: 5.6, icon: 'volume', code: 'e02e' },
+  { x: 376, z: 36.5, icon: 'play', code: 'e022' }, { x: 395.5, z: 36.5, icon: 'stop', code: 'e024' }, { x: 415, z: 36.5, icon: 'back', code: 'e010' }, { x: 434.5, z: 36.5, icon: 'next', code: 'e019' },
 ];
 const LAMPS = [230.5, 249.5, 269, 287.5];
 
@@ -171,7 +176,7 @@ function layout(form, language) {
 // Everything is a rounded rectangle that changes from ring to ring, from the bottom up and then in to the middle.
 // The tall Enter key also has a notch: the front left part, up to notch[0] and from notch[1] on, is missing.
 const CORNER = 5; // points per corner
-class Shape {
+export class Shape {
   constructor() { this.pos = []; this.uv = []; this.color = []; this.light = []; this.bleed = []; this.index = []; }
 
   // rect: [x0, z0, x1, z1]; r: corner radius, or one each for [back left, back right, front right, front left].
@@ -243,7 +248,7 @@ class Shape {
   }
 }
 
-const inset = ([x0, z0, x1, z1], side, back = side, front = side) => [x0 + side, z0 + back, x1 - side, z1 - front];
+export const inset = ([x0, z0, x1, z1], side, back = side, front = side) => [x0 + side, z0 + back, x1 - side, z1 - front];
 
 function addKey(shape, key, light) {
   const { row, x, z, wide, tall } = key;
@@ -285,7 +290,7 @@ function addKey(shape, key, light) {
 function addButton(shape, { x, z, half = 7.2, deep = 7.2 }, light) {
   const foot = [x - half, z - deep, x + half, z + deep];
   const top = inset(foot, 1.2);
-  shape.add([
+  return shape.add([
     { rect: foot, r: deep, y: -0.5, shade: 0.35 },
     { rect: inset(foot, 0.3), r: deep - 0.3, y: 2, shade: 0.9 },
     { rect: top, r: deep - 1.2, y: 2.7, shade: 1.3 },
@@ -628,11 +633,15 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
   const half = (front - parts.back) / 2;
   const midZ = (front + parts.back) / 2;
   const edge = edgePoints(-0.4, parts.back - 0.4, parts.width + 0.4, front + 0.4, 9.4).map((p) => ({ ...p, litAt: -1e9 }));
-  const lit = [...keys, ...parts.buttons.map((b) => ({ ...b, litAt: -1e9 })), ...edge];
+  const extra = { down: false, until: 0, depth: 0, litAt: -1e9 };
+  const buttons = parts.buttons.map((b) => ({ ...b, ...extra, hand: 'right', at: { x: b.x, z: b.z }, top: 2.4 }));
+  const lit = [...keys, ...buttons, ...edge];
   const shape = new Shape();
   keys.forEach((key, i) => addKey(shape, key, i));
-  parts.buttons.forEach((b, i) => addButton(shape, b, keys.length + i));
-  const byCode = new Map(keys.map((k) => [k.code, Object.assign(k, { down: false, until: 0, depth: 0, litAt: -1e9 })]));
+  buttons.forEach((b, i) => { b.part = addButton(shape, b, keys.length + i); });
+  for (const k of keys) Object.assign(k, extra);
+  const byCode = new Map([...keys, ...buttons.filter((b) => b.code)].map((k) => [k.code, k]));
+  if (byCode.has('e02e')) byCode.set('e030', byCode.get('e02e')); // one button for both ways
 
   const lights = new THREE.DataTexture(new Float32Array(lit.length * 8), lit.length, 2, THREE.RGBAFormat, THREE.FloatType);
   const uniforms = { lights: { value: lights }, bright: { value: 1 }, leak: { value: 0 } };
@@ -670,7 +679,14 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
     group,
     half, // from its middle to its front edge
     aside: parts.width / 2 - LEFT - 7 * U, // from the middle of the letters to the middle of the keyboard
-    find: (code) => byCode.get(code) || byCode.get(SAME_AS[code]),
+    halfWidth: parts.width / 2,
+    // The key to press for a code. Every code gets one: a key this keyboard doesn't have uses the closest one.
+    find(code) {
+      for (let i = 0; code && i < 4; i++, code = SAME_AS[code]) if (byCode.has(code)) return byCode.get(code);
+      return byCode.get('39');
+    },
+    // The light something else would have if it stood at k.x, k.z.
+    lightAt: (k, target) => { o.now = performance.now(); return target.copy((EFFECTS[look.effect] || EFFECTS.still)(k, o)).multiplyScalar(look.bright || 1); },
     press(key, down, now) {
       key.down = down;
       key.litAt = now;
@@ -689,7 +705,7 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
       m.material.uniforms.at.value.set(point.x, point.z);
       m.material.uniforms.dark.value = 0.5 * Math.max(0, 1 - Math.max(0, point.y - 10) / 160);
     },
-    release() { for (const k of keys) k.down = false; },
+    release() { for (const k of [...keys, ...buttons]) k.down = false; },
     paint(want) {
       look = { ...want, effect: EFFECTS[want.effect] ? want.effect : 'still' };
       o.a.set(want.color);
@@ -697,7 +713,7 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
       body.material.color.set(want.caseColor);
       const plastic = [want.keyColor, want.sideColor, want.enterColor].map((c) => new THREE.Color(c));
       lit.forEach((k, i) => {
-        const c = plastic[ENTER_KEYS.has(k.code) ? 2 : SIDE_KEYS.has(k.code) || !k.code ? 1 : 0];
+        const c = plastic[ENTER_KEYS.has(k.code) ? 2 : SIDE_KEYS.has(k.code) || !k.row ? 1 : 0];
         lights.image.data.set([c.r, c.g, c.b, c.r * 0.3 + c.g * 0.6 + c.b * 0.1 > 0.18 ? 1 : 0], (lit.length + i) * 4);
       });
       strip.visible = !!want.strip && want.effect !== 'off';
@@ -721,8 +737,8 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
         stale = false;
       }
       let moved = false;
-      for (const k of keys) {
-        const goal = k.down || now < k.until ? TRAVEL : 0;
+      for (const k of [...keys, ...buttons]) {
+        const goal = k.down || now < k.until ? (k.row ? TRAVEL : 1.6) : 0;
         if (k.depth === goal) continue;
         k.depth += (goal - k.depth) * (1 - Math.exp(-dt * 45));
         if (Math.abs(goal - k.depth) < 0.03) k.depth = goal;

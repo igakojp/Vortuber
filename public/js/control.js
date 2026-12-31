@@ -4,6 +4,7 @@ import { drawKeyboard } from './keyboard.js';
 import { createTracker, SKELETON, HAND_LINES } from './tracker.js';
 import { createLink } from './link.js';
 import { startVoice } from './voice.js';
+import { createExpressions } from './expressions.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'vortuber:settings';
@@ -13,11 +14,16 @@ const defaults = {
   framing: 'full', zoom: 1, lift: 0,
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
   keyForm: 'full', keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
-  keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
+  keyMouse: true, keyMouseArea: 'all', keyMouseLeft: false, keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
   micId: '', micThreshold: 0.45, talkFace: 354, autoStart: false, tab: 'setup',
 };
 const stored = readStore();
 const S = { ...defaults, ...stored };
+S.expressions = onlyVortex(S.expressions);
+// Expressions use Vortex's faces, which are numbers.
+function onlyVortex(list) {
+  return (Array.isArray(list) ? list : []).filter((x) => x && Number.isInteger(x.face)).map((x) => ({ ...x, talk: Number.isInteger(x.talk) ? x.talk : null }));
+}
 if (stored.keyCaps && !stored.keySides) S.keySides = S.keyEnter = S.keyCaps; // all keys used to share one color
 if (!S.v2) { S.model = 'heavy'; S.v2 = true; } // upgrade older saved settings to the best model
 if (!S.v4) { if (S.model === 'heavy') S.model = 'auto'; S.v4 = true; } // Automatic starts at the best one
@@ -30,7 +36,9 @@ function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch 
 const stage = createStage($('stage'), { transparent: true, maxFps: 30 });
 const link = createLink((m) => {
   if (m.type === 'key') stage.pressKey(m.code, m.down);
+  else if (m.type === 'mouse' || m.type === 'click' || m.type === 'wheel') stage.useMouse(m);
   else if (m.type === 'keys') showKeys(m.state, m.message);
+  else if (m.type === 'expression') { stage.setExpression(m.id); faces.show(m.id); }
 });
 link.onStatus((ok) => {
   $('linkStatus').textContent = ok ? 'Connected' : 'VorTuber is not running';
@@ -42,9 +50,11 @@ const viewOf = () => ({ framing: S.framing, zoom: S.zoom, lift: S.lift, smoothin
 const keyboardOf = () => ({
   on: S.keys, size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage,
   effect: S.keyEffect, color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
+  mouse: S.keyMouse, mouseArea: S.keyMouseArea, mouseLeft: S.keyMouseLeft,
   caseColor: S.keyCase, keyColor: S.keyCaps, sideColor: S.keySides, enterColor: S.keyEnter,
 });
-function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, keyboard: keyboardOf() }); }
+function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf() }); }
+const expressionsOf = () => S.expressions.map(({ id, face, talk }) => ({ id, face, talk }));
 function applyView() { stage.setView(viewOf()); sendConfig(); }
 
 // ---------- Avatar ----------
@@ -99,7 +109,7 @@ $('userQuery').addEventListener('keydown', async (e) => {
 });
 
 // ---------- Tabs ----------
-const TABS = ['setup', 'voice', 'move', 'keys', 'view'];
+const TABS = ['setup', 'voice', 'faces', 'move', 'keys', 'view'];
 function showTab(name) {
   S.tab = TABS.includes(name) ? name : 'setup';
   save();
@@ -188,8 +198,12 @@ $('stage').addEventListener('pointerdown', (e) => { if (e.button === 0) { drag =
 $('stage').addEventListener('pointermove', (e) => { if (drag) change({ lift: clampTo('lift', drag.lift + ((e.clientY - drag.y) / $('stage').clientHeight) * ((S.framing === 'upper' ? 4.6 : 8.6) / S.zoom)) }); });
 for (const ev of ['pointerup', 'pointercancel']) $('stage').addEventListener(ev, () => { drag = null; });
 
-// ---------- Keyboard: the server reads the keys, only while this is on ----------
-function askKeys() { link.send({ type: 'keys', on: S.keys, hide: S.keyHide }); }
+// ---------- Keyboard: the server reads the keys, only while this is on or an expression has a shortcut ----------
+let recording = false; // a shortcut is being set, so none of them should go off
+function askKeys() {
+  const shortcuts = S.expressions.filter((x) => x.keys).map((x) => ({ id: x.id, mods: x.keys.mods, code: x.keys.code }));
+  link.send({ type: 'keys', on: S.keys, hide: S.keyHide, mouse: S.keyMouse, shortcuts, pause: recording });
+}
 function applyKeyboard() { syncEffect(); syncThemes(); stage.setKeyboard(keyboardOf()); sendConfig(); }
 function showKeys(state, message = '') {
   const real = S.keys ? state : 'off';
@@ -198,6 +212,7 @@ function showKeys(state, message = '') {
   $('keyMsg').classList.toggle('bad', real === 'error');
   $('keyMsg').textContent = real === 'error' ? message : '';
   $('keyOffNote').hidden = S.keys;
+  if (state === 'error' && !S.keys && S.expressions.some((x) => x.keys)) faces.say(`Shortcuts don't work. ${message}`, true);
 }
 $('keyToggle').onclick = () => { S.keys = !S.keys; save(); showKeys(S.keys ? 'starting' : 'off'); askKeys(); applyKeyboard(); };
 $('keyOnHere').onclick = () => $('keyToggle').click();
@@ -243,6 +258,11 @@ for (const id of ['keyLanguage', 'keyEffect', 'keyColor', 'keyColor2', 'keyCase'
 for (const id of ['keyGlow', 'keyStrip', 'keyTurned']) bindCheck(id, applyKeyboard);
 bindChoice('keyForm', applyKeyboard);
 bindCheck('keyHide', askKeys);
+bindCheck('keyMouse', () => { syncMouse(); askKeys(); applyKeyboard(); });
+bindCheck('keyMouseLeft', applyKeyboard);
+bindValue('keyMouseArea', applyKeyboard);
+function syncMouse() { $('keyMouseRows').hidden = !S.keyMouse; }
+syncMouse();
 // Only show the settings the picked effect uses.
 function syncEffect() {
   $('keyColorRow').hidden = ['rainbow', 'wave', 'cycle', 'off'].includes(S.keyEffect);
@@ -260,6 +280,31 @@ $('copyUrl').onclick = async () => {
   catch { $('obsUrl').select(); document.execCommand('copy'); $('copyUrl').textContent = 'Copied'; }
   setTimeout(() => { $('copyUrl').textContent = 'Copy'; }, 1500);
 };
+
+// ---------- Settings in a file, to keep them or move them to another PC ----------
+const NOT_MOVED = ['cameraId', 'micId', 'tab']; // cameras and mics have another id there
+$('saveFile').onclick = () => {
+  const settings = Object.fromEntries(Object.entries(S).filter(([id]) => !NOT_MOVED.includes(id)));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ vortuber: 1, settings })], { type: 'application/json' }));
+  a.download = 'VorTuber settings.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+};
+$('loadFile').onclick = () => $('settingsFile').click();
+$('settingsFile').addEventListener('change', async () => {
+  const file = $('settingsFile').files[0];
+  $('settingsFile').value = '';
+  if (!file) return;
+  try {
+    const { vortuber, settings } = JSON.parse(await file.text());
+    if (vortuber !== 1 || !settings || typeof settings !== 'object') throw new Error();
+    for (const id of NOT_MOVED) delete settings[id];
+    Object.assign(S, settings);
+    save();
+    location.reload();
+  } catch { $('fileMsg').textContent = "That isn't a VorTuber settings file."; }
+});
 
 function syncMirror() { document.querySelector('.cam').classList.toggle('mirrored', S.mirror); }
 syncMirror();
@@ -340,8 +385,10 @@ async function openCamera(run) {
     return s;
   }
 }
+// The app always allows them, so only Windows can say no.
+const blocked = (what) => `Windows blocks the ${what}. Allow it in Windows Settings, under Privacy & security, ${what === 'camera' ? 'Camera' : 'Microphone'}.`;
 const CAMERA_ERRORS = {
-  NotAllowedError: 'Camera access was blocked. Allow it from the icon in the address bar.',
+  NotAllowedError: blocked('camera'),
   NotReadableError: 'That webcam is busy. Close other apps that use it, or pick another one in Setup.',
   AbortError: "That webcam isn't sending a picture. Pick another one in Setup, or unplug it and plug it back in.",
   OverconstrainedError: "That webcam isn't plugged in. Pick another one in Setup.",
@@ -412,8 +459,20 @@ function watchFrames() {
   frames = 0;
   fpsAt = performance.now();
   shownAt = 0;
+  // A minimized window isn't told about new pictures, so look for them here when it has been quiet.
+  let toldAt = performance.now();
+  let place = 0;
+  const look = setInterval(() => {
+    if (!running || run !== camRun) return clearInterval(look);
+    if (performance.now() - toldAt < 120 || video.currentTime === place) return;
+    place = video.currentTime;
+    shown++;
+    newFrame = true;
+    tick();
+  }, 33);
   (function next(_, info) {
     if (!running || run !== camRun) return;
+    toldAt = performance.now();
     if (info) { shown = info.presentedFrames; if (!shownAt) shownAt = shown; }
     newFrame = true;
     tick();
@@ -575,7 +634,7 @@ async function startMic() {
     if (run !== voiceRun) return;
     stopMic();
     msg.classList.add('bad');
-    msg.textContent = e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it from the icon in the address bar.'
+    msg.textContent = e.name === 'NotAllowedError' ? blocked('microphone')
       : e.name === 'OverconstrainedError' || e.name === 'NotFoundError' ? 'That microphone was not found. Pick another one.'
       : `Microphone error: ${e.message || e.name}`;
   }
@@ -583,13 +642,29 @@ async function startMic() {
 $('micToggle').onclick = () => { $('micMsg').textContent = ''; if (voice) stopMic(); else startMic(); };
 $('micSelect').addEventListener('change', () => { S.micId = $('micSelect').value; save(); if (voice) startMic(); });
 
-async function loadFaces() {
-  const grid = $('faceGrid');
-  try {
+// ---------- Expressions ----------
+let vortexFaces = null;
+function getFaces() {
+  vortexFaces ||= (async () => {
     const res = await fetch('/faces.json');
     if (res.status === 404) throw new Error('Restart VorTuber to load the face list.');
     if (!res.ok) throw new Error(await res.text());
-    const list = [{ id: null, name: "Don't change" }, ...await res.json()];
+    return res.json();
+  })().catch((e) => { vortexFaces = null; throw e; });
+  return vortexFaces;
+}
+const faces = createExpressions({
+  list: S.expressions,
+  getFaces,
+  onChange: () => { save(); stage.setExpressions(expressionsOf()); sendConfig(); askKeys(); },
+  onListen: (on) => { recording = on; askKeys(); },
+  onShow: (id) => link.send({ type: 'expression', id }),
+});
+
+async function loadFaces() {
+  const grid = $('faceGrid');
+  try {
+    const list = [{ id: null, name: "Don't change" }, ...await getFaces()];
     const mark = () => {
       for (const b of grid.children) b.setAttribute('aria-pressed', String(b.dataset.id === String(S.talkFace)));
       $('talkFaceName').textContent = list.find((f) => f.id === S.talkFace)?.name || '';
@@ -616,6 +691,7 @@ async function loadFaces() {
 
 // ---------- Start ----------
 stage.setTalkFace(S.talkFace);
+stage.setExpressions(expressionsOf());
 loadFaces();
 if (navigator.mediaDevices?.enumerateDevices) listMics().catch(() => {});
 if (S.autoStart) startCamera().finally(startMic);
@@ -623,23 +699,3 @@ applyView();
 applyKeyboard();
 loadUser(S.userId, S.userName);
 if (navigator.mediaDevices?.enumerateDevices) listCameras().catch(() => {});
-
-// ?demo=1 moves the avatar without a camera (for checking the overlay).
-if (new URLSearchParams(location.search).get('demo')) {
-  const t0 = performance.now();
-  (function demo() {
-    const t = (performance.now() - t0) / 1000;
-    const wave = Math.sin(t * 4);
-    const pose = {
-      body: { x: Math.sin(t * 0.5) * 0.3, roll: Math.sin(t) * 0.08, yaw: Math.sin(t * 0.7) * 0.2, y: Math.sin(t * 2) * 0.03, pitch: Math.sin(t * 0.8) * 0.2 },
-      head: { yaw: Math.sin(t * 0.9) * 0.4, pitch: Math.sin(t * 1.3) * 0.2, roll: Math.sin(t * 1.1) * 0.15 },
-      arms: [
-        { on: true, rel: [-1, 0.9, 0.2], d: [-0.2 + wave * 0.5, 1, 0], s: [0, 0, 1] },
-        { on: true, rel: [1.5 + Math.sin(t * 2) * 0.5, -0.3, 0.6], d: [0.8, 0.3, 0.3], s: [0, 1, 0] },
-      ],
-    };
-    stage.setPose(pose);
-    link.send({ type: 'pose', pose });
-    setTimeout(demo, 33);
-  })();
-}

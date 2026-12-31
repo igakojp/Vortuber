@@ -5,6 +5,7 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
 import { createKeyboard, makeReflections } from './keyboard.js';
+import { createMouse, PAD } from './mouse.js';
 
 const API = '/vortex';
 const BASE_YAW = Math.PI; // Vortex models face -Z; turn them toward the camera
@@ -56,9 +57,11 @@ const faceShader = (shader) => {
 const gltfLoader = new GLTFLoader();
 const texLoader = new THREE.TextureLoader();
 
+export const faceUrl = (id) => `${API}/api/clothing/image/${id}?r=2`; // the picture of a Vortex item
+
 function loadTexture(id) {
   return new Promise((resolve) => {
-    texLoader.load(`${API}/api/clothing/image/${id}?r=2`, (tex) => {
+    texLoader.load(faceUrl(id), (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.flipY = false;
       tex.anisotropy = 4;
@@ -330,6 +333,10 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       const way = new THREE.Vector3(i ? -1 : 1, -1.6, -1);
       const far = armPoints[side.key].reduce((a, b) => (b.dot(way) > a.dot(way) ? b : a));
       side.finger = far.clone().sub(side.hand);
+      // The middle of the same edge lies on the mouse.
+      way.x *= -1;
+      const other = armPoints[side.key].reduce((a, b) => (b.dot(way) > a.dot(way) ? b : a));
+      side.palm = far.clone().add(other).multiplyScalar(0.5).sub(side.hand);
     });
 
     // The body bends at the hips: the bottom middle of the torso. Each leg hangs from its own top.
@@ -452,7 +459,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   const LEAN = 0.5;
   const desk = {
     on: false, size: 1, side: 0, height: 0, turned: false, form: 'full', language: 'us',
-    effect: 'still', color: '#ffffff', color2: '#101828', speed: 1, bright: 1, glow: true, strip: false,
+    effect: 'still', color: '#ffffff', color2: '#101828', speed: 1, bright: 1, glow: true, strip: false, mouse: false, mouseLeft: false, mouseArea: 'all',
     caseColor: '#28292c', keyColor: '#1d1e20', sideColor: '#1d1e20', enterColor: '#1d1e20',
   };
   let reflections = null;
@@ -462,13 +469,22 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   let made = ''; // which keyboard `board` is, and how it was last painted
   let painted = '';
   let board = null;
-  const typists = [0, 1].map(() => ({ typing: false, seenAt: -1e9, held: [], key: null, at: -1e9, tip: new THREE.Vector3() }));
+  let mouse = null;
+  // on: the hand belongs on the mouse, until it types something. holds: it got there, so the mouse moves. travel: how much it moved just now.
+  // x, y: where the mouse should be on its pad (0 to 1), at: where it is. push: extra movement while a game holds the pointer still.
+  const pointer = { on: true, x: 0.5, y: 0.5, push: [0, 0], place: '', usedAt: -1e9, movedAt: -1e9,
+    holds: false, at: [0.5, 0.5], travel: 0 };
+  const mouseHand = () => (desk.turned === desk.mouseLeft ? 0 : 1); // on the screen: 0 is left
+  const mouseColor = new THREE.Color();
+  const typists = [0, 1].map(() => ({ grip: 'finger', typing: false, seenAt: -1e9, held: [], key: null, at: -1e9, tip: new THREE.Vector3() }));
 
   function setKeyboard(want) {
     const turned = want && want.turned !== undefined && want.turned !== desk.turned;
+    const hadMouse = desk.mouse;
     Object.assign(desk, want || { on: false });
+    if (desk.mouse && !hadMouse) pointer.on = true;
     if (desk.on && made !== pick(MODEL)) {
-      if (board) { scene.remove(board.group); board.dispose(); for (const p of typists) { p.held = []; p.key = null; } }
+      if (board) { if (mouse) mouse.group.removeFromParent(); scene.remove(board.group); board.dispose(); for (const p of typists) { p.held = []; p.key = null; } }
       if (!reflections) reflections = makeReflections(renderer);
       board = createKeyboard({ ...desk, reflections });
       scene.add(board.group);
@@ -476,7 +492,14 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       painted = '';
     }
     if (!board) return;
-    if (painted !== pick(LOOK)) { board.paint(desk); painted = pick(LOOK); }
+    if (desk.mouse && !mouse) { mouse = createMouse(reflections); painted = ''; }
+    if (mouse) {
+      if (!mouse.group.parent) board.group.add(mouse.group);
+      mouse.group.visible = desk.mouse;
+      mouse.group.position.set((board.halfWidth + 12 + PAD.width / 2) * (desk.mouseLeft ? -1 : 1), -17, board.half - PAD.depth / 2);
+      if (!desk.mouse || !desk.on) mouse.release();
+    }
+    if (painted !== pick(LOOK)) { board.paint(desk); if (mouse) mouse.paint(desk, desk.strip && desk.effect !== 'off'); painted = pick(LOOK); }
     if (!desk.on || turned) { board.release(); for (const p of typists) { p.held = []; p.key = null; } }
     // It faces the avatar, or the viewer when turned around. Either way it leans toward the camera, so the keys
     // can be seen, and the letters are in front of the body, not the middle of the keyboard.
@@ -491,7 +514,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     let near = 0.75;
     const under = (z) => y + half * Math.sin(LEAN) - (z - near) * Math.tan(LEAN) - 0.3;
     while (near < 1.6 && avatar && avatar.worn.some((p) => p.z > near && p.y > under(p.z))) near += 0.05;
-    g.position.set((desk.turned ? board.aside : -board.aside) * scale + desk.side, y, near + half * Math.cos(LEAN));
+    // With a mouse next to it, the keyboard itself is in the middle, so the hand can reach both.
+    const aside = desk.mouse ? 0 : board.aside * scale;
+    g.position.set((desk.turned ? aside : -aside) + desk.side, y, near + half * Math.cos(LEAN));
     g.updateMatrixWorld(true);
   }
 
@@ -503,12 +528,40 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     if (!down) { for (const p of typists) p.held = p.held.filter((k) => k !== key); return; }
     // Each hand has its own half. Space goes to the hand that didn't type last, and one free hand does it all.
     let i = key.hand === 'any' ? (typists[0].at < typists[1].at ? 0 : 1) : (key.hand === 'left') === desk.turned ? 0 : 1;
+    // The hand on the mouse stays there while it is being used, and for the space bar.
+    const now2 = now - pointer.usedAt < 250 || (mouse && mouse.busy);
+    if (pointer.on && i === mouseHand() && (now2 || key.hand === 'any') && typists[1 - i].typing) i = 1 - i;
     if (!typists[i].typing && typists[1 - i].typing) i = 1 - i;
+    if (i === mouseHand()) pointer.on = false;
     const p = typists[i];
     p.held = [...p.held.filter((k) => k !== key), key];
     p.key = key;
     p.at = now;
     live.tap = 1;
+  }
+
+  function useMouse(m) {
+    if (!mouse || !desk.on || !desk.mouse) return;
+    const now = performance.now();
+    if (m.type !== 'mouse') {
+      if (m.type === 'click') mouse.click(m.button, m.down, now); else mouse.scroll(m.by);
+      pointer.on = true;
+      pointer.usedAt = now;
+      return;
+    }
+    const [x, y] = desk.mouseArea === 'one' ? m.one : m.all;
+    // A game keeps the pointer in one place. The hand still moves then, and slowly comes back.
+    const place = m.all.join();
+    const same = place === pointer.place;
+    if (same) for (const i of [0, 1]) pointer.push[i] = THREE.MathUtils.clamp(pointer.push[i] + m.move[i] * 0.0006, -0.5, 0.5);
+    pointer.place = place;
+    pointer.x = x;
+    pointer.y = y;
+    // Grab it right away, but not when typing only shakes the desk a little.
+    pointer.travel = (now - pointer.movedAt < 200 ? pointer.travel : 0) + Math.max(Math.hypot(...m.move), same ? 0 : 3);
+    const typed = Math.max(typists[0].at, typists[1].at);
+    if (pointer.travel > (now - typed < 500 ? 30 : 2)) { pointer.on = true; pointer.usedAt = now; }
+    pointer.movedAt = now;
   }
 
   // A typing arm lies on the line from the shoulder to the key, with its hand end on the key. It touches the key
@@ -517,6 +570,16 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   function typeKeys(shoulders, dt, now) {
     if (!board || !desk.on) { for (const p of typists) p.typing = false; return [null, null]; }
     board.step(dt, now);
+    if (mouse && desk.mouse) {
+      if (!typists[mouseHand()].typing) pointer.on = true; // once the camera loses this hand, it takes the mouse
+      if (!pointer.on) pointer.holds = false;
+      for (const i of [0, 1]) pointer.push[i] *= Math.exp(-dt * 1.6);
+      // It only moves once a hand is on it. A hand the camera sees is somewhere else, so then it moves by itself.
+      if (pointer.holds || !typists[mouseHand()].typing) pointer.at = [pointer.x, pointer.y].map((v, i) => THREE.MathUtils.clamp(v + pointer.push[i], 0, 1));
+      mouse.light.x = board.halfWidth * 2 + 100;
+      mouse.light.z = 100;
+      mouse.step(dt, ...pointer.at, board.lightAt(mouse.light, mouseColor));
+    }
     const scale = board.group.scale.x;
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(board.group.quaternion);
     const bodyUp = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(live.pitch, live.yaw, live.roll, 'YXZ'));
@@ -527,6 +590,14 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       p.typing = now - p.seenAt > 300;
       if (!p.typing) { p.held = []; p.key = null; return null; }
       p.fresh = !was;
+      const grip = desk.mouse && pointer.on && i === mouseHand() ? 'palm' : 'finger';
+      if (grip !== p.grip) { // another part of the arm touches now: start from where that part is
+        const turn = frameFrom(live.arms[i].d, live.arms[i].s).multiply(REST_FRAME_INV);
+        const { finger, palm } = avatar.sides[i];
+        p.tip.add((grip === 'palm' ? palm.clone().sub(finger) : finger.clone().sub(palm)).applyMatrix4(turn));
+        p.grip = grip;
+      }
+      if (grip === 'palm') return { spot: mouse.group.localToWorld(mouse.palm(new THREE.Vector3())), down: true, mouse: true };
       const holding = p.held[p.held.length - 1];
       const key = holding || (now - p.at < 900 && p.key) || board.find(HOME[desk.turned ? i : 1 - i]);
       const spot = board.group.localToWorld(board.touch(key, new THREE.Vector3()));
@@ -551,7 +622,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
         return new THREE.Vector3().crossVectors(d, across).addScaledVector(across, inward * 0.2);
       };
       const a = live.arms[i];
-      const cornerOf = (d, s) => avatar.sides[i].finger.clone().applyMatrix4(frameFrom(d, s).multiply(REST_FRAME_INV));
+      const cornerOf = (d, s) => avatar.sides[i][p.grip].clone().applyMatrix4(frameFrom(d, s).multiply(REST_FRAME_INV));
       if (p.fresh) p.tip.copy(shoulders[i]).add(a.rel || new THREE.Vector3(0, -avatar.armLen, 0)).add(cornerOf(a.d, a.s));
       // The hand moves over the keys and up and down separately, so it hops from key to key: up on the way, then
       // straight down on the next one. While nothing is typed it floats just above the keys.
@@ -563,8 +634,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       const wait = idle ? 7 + 1.6 * Math.sin(now / 850 + i * 1.9) : 12;
       const goal = (s.down ? 0 : wait * scale) + Math.min(0.4, away.length() * 0.35);
       high += (goal - high) * (1 - Math.exp(-dt * (settling ? 9 : s.down ? 42 : idle ? 7 : 20)));
-      away.multiplyScalar(Math.exp(-dt * (settling ? 9 : s.down ? 32 : 13)));
+      away.multiplyScalar(Math.exp(-dt * (settling ? 9 : s.mouse ? (pointer.holds ? 60 : 24) : s.down ? 32 : 13)));
       p.tip.copy(s.spot).add(away).addScaledVector(up, high);
+      if (s.mouse && away.length() < 0.25) pointer.holds = true;
       // Where the corner is depends on the direction, and the direction on where the corner is: a few rounds settle it.
       const joint = shoulders[i].clone().addScaledVector(bodyUp, -SHOULDER_IN);
       const d = p.tip.clone().sub(joint).normalize();
@@ -576,7 +648,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       a.d.lerp(d, k).normalize();
       a.s.lerp(frontOf(d), k).normalize();
       const hand = p.tip.clone().sub(cornerOf(a.d, a.s));
-      board.shade(i, board.group.worldToLocal(hand.clone()).setY(high / scale));
+      board.shade(i, s.mouse ? null : board.group.worldToLocal(hand.clone()).setY(high / scale));
       return hand;
     });
   }
@@ -586,9 +658,15 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   let talkTex = null;
   let talking = false;
 
+  // Expressions replace both faces. Without a talking face of its own, one keeps its normal face while talking.
+  let expressions = []; // { id, face, talk }
+  let expression = null; // the id of the one that is on
+  const pictures = new Map(); // face -> texture, loaded ahead so switching is instant
+
   function showFace() {
     if (!avatar) return;
-    const map = talking && talkTex ? talkTex : avatar.face;
+    const look = expressions.find((x) => x.id === expression);
+    const map = (look && ((talking && pictures.get(look.talk)) || pictures.get(look.face))) || (talking && talkTex ? talkTex : avatar.face);
     for (const mat of avatar.headMats) {
       if (mat.map === map) continue;
       if (!mat.map !== !map) mat.needsUpdate = true; // the shader differs with and without a picture
@@ -603,6 +681,29 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     if (id !== talkId) return; // another face was picked meanwhile
     if (tex) renderer.initTexture(tex); // upload now, so the first word doesn't stutter
     talkTex = tex;
+    showFace();
+  }
+
+  function setExpressions(list) {
+    expressions = list;
+    const used = new Set(list.flatMap((x) => [x.face, x.talk]).filter((f) => f != null));
+    for (const face of used) {
+      if (pictures.has(face)) continue;
+      pictures.set(face, null);
+      loadTexture(face).then((tex) => {
+        if (!tex) { pictures.delete(face); return; } // try again next time
+        if (!pictures.has(face)) { tex.dispose(); return; } // removed meanwhile
+        renderer.initTexture(tex);
+        pictures.set(face, tex);
+        showFace();
+      });
+    }
+    showFace();
+    for (const [face, tex] of pictures) if (!used.has(face)) { pictures.delete(face); if (tex) tex.dispose(); }
+  }
+
+  function setExpression(id) {
+    expression = id;
     showFace();
   }
 
@@ -682,5 +783,5 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   resize();
   requestAnimationFrame(loop);
 
-  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setKeyboard, pressKey, resize, get loaded() { return !!avatar; } };
+  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setKeyboard, pressKey, useMouse, resize, get loaded() { return !!avatar; } };
 }

@@ -37,7 +37,7 @@
     catch (e) { msg.textContent = `VorTuber: ${e.message}`; currentUser = null; }
   }
   if (fixedUser) showUser(fixedUser);
-  else msg.textContent = 'VorTuber: waiting for the control page…';
+  else msg.textContent = 'VorTuber: waiting for the app…';
 
   let talkTimer = 0;
   createLink((m) => {
@@ -48,10 +48,13 @@
       // The control page repeats "on" while you speak; if it goes away, don't get stuck talking.
       if (m.on) talkTimer = setTimeout(() => stage.setTalking(false), 2500);
     }
+    else if (m.type === 'expression') stage.setExpression(m.id);
     else if (m.type === 'key') stage.pressKey(m.code, m.down);
+    else if (m.type === 'mouse' || m.type === 'click' || m.type === 'wheel') stage.useMouse(m);
     else if (m.type === 'config') {
       stage.setView({ ...m.view, ...fixedView });
       stage.setTalkFace(m.talkFace ?? null);
+      stage.setExpressions(m.expressions || []);
       stage.setKeyboard(m.keyboard);
       if (!fixedUser) showUser(m.userId);
     }

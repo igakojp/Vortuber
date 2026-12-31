@@ -10,6 +10,7 @@
 <nav class="rail" role="tablist" aria-label="Settings">
   <button role="tab" id="tab-setup" aria-controls="page-setup"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>Setup</button>
   <button role="tab" id="tab-voice" aria-controls="page-voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
+  <button role="tab" id="tab-faces" aria-controls="page-faces"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 9.5h.01M15.5 9.5h.01M8 14.5c1 1.4 2.4 2 4 2s3-.6 4-2"/></svg>Faces</button>
   <button role="tab" id="tab-move" aria-controls="page-move"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M4 8l8 2 8-2M12 10v5M12 15l-4 6M12 15l4 6"/></svg>Movement</button>
   <button role="tab" id="tab-keys" aria-controls="page-keys"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>Keyboard</button>
   <button role="tab" id="tab-view" aria-controls="page-view"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>View</button>
@@ -28,7 +29,7 @@
     <select id="cameraSelect"><option value="">Default webcam</option></select>
     <label class="field" for="micSelect">Microphone</label>
     <select id="micSelect"><option value="">Default microphone</option></select>
-    <label class="check"><span>Turn both on when this page opens</span><input id="autoStart" type="checkbox"></label>
+    <label class="check"><span>Turn both on when VorTuber opens</span><input id="autoStart" type="checkbox"></label>
 
     <h3>OBS</h3>
     <label class="field" for="obsUrl">Browser source link</label>
@@ -36,7 +37,16 @@
       <input id="obsUrl" type="text" readonly>
       <button id="copyUrl">Copy</button>
     </div>
-    <p class="note">Add a Browser source in OBS and paste this link. Keep this page open while you stream.</p>
+    <p class="note">Add a Browser source in OBS and paste this link. Keep VorTuber open while you stream.</p>
+
+    <h3>Settings file</h3>
+    <div class="row halves">
+      <button id="saveFile">Save to a file</button>
+      <button id="loadFile">Load from a file</button>
+      <input id="settingsFile" type="file" accept=".json" hidden>
+    </div>
+    <p class="note">Keeps a copy of your settings and expressions, or moves them to another PC.</p>
+    <p id="fileMsg" class="note bad"></p>
   </section>
 
   <section id="page-voice" role="tabpanel" aria-labelledby="tab-voice">
@@ -48,6 +58,14 @@
 
     <h3>Face while talking <output id="talkFaceName"></output></h3>
     <div id="faceGrid" class="faces"></div>
+  </section>
+
+  <section id="page-faces" role="tabpanel" aria-labelledby="tab-faces">
+    <h2>Expressions</h2>
+    <p class="note">Press an expression's shortcut in any window to change your face. Press it again to go back.</p>
+    <div id="exprList"></div>
+    <p id="exprMsg" class="note" aria-live="polite"></p>
+    <button id="exprAdd" class="wide">Add an expression</button>
   </section>
 
   <section id="page-move" role="tabpanel" aria-labelledby="tab-move">
@@ -84,10 +102,21 @@
   </section>
 
   <section id="page-keys" role="tabpanel" aria-labelledby="tab-keys">
-    <h2>Keyboard <button class="reset" data-reset="keyForm keyLanguage keyEffect keyColor keyColor2 keySpeed keyBright keyGlow keyStrip keyCase keyCaps keySides keyEnter keySize keySide keyHeight keyTurned">Reset</button></h2>
+    <h2>Keyboard <button class="reset" data-reset="keyMouse keyMouseArea keyMouseLeft keyForm keyLanguage keyEffect keyColor keyColor2 keySpeed keyBright keyGlow keyStrip keyCase keyCaps keySides keyEnter keySize keySide keyHeight keyTurned">Reset</button></h2>
     <p id="keyOffNote" class="note">The keyboard is off. <button id="keyOnHere" class="link">Turn it on</button></p>
     <label class="check"><span>Hide which keys I press</span><input id="keyHide" type="checkbox"></label>
     <p class="note">Viewers could read what you type. Turn this on, or the keyboard off, before you type a password.</p>
+
+    <h3>Mouse</h3>
+    <label class="check"><span>Show a mouse too</span><input id="keyMouse" type="checkbox"></label>
+    <div id="keyMouseRows">
+      <label class="field" for="keyMouseArea">The mouse pad covers</label>
+      <select id="keyMouseArea">
+        <option value="all">All my monitors together</option>
+        <option value="one">Only the monitor I'm on</option>
+      </select>
+      <label class="check"><span>Left-handed</span><input id="keyMouseLeft" type="checkbox"></label>
+    </div>
 
     <h3>Style</h3>
     <div id="keyThemes" class="themes"></div>
@@ -204,6 +233,13 @@
     </div>
   </div>
 </main>
+
+<dialog id="facePicker" aria-labelledby="pickerTitle">
+  <h2><span id="pickerTitle"></span><button id="pickerClose" class="reset">Close</button></h2>
+  <button id="pickerSame">Same as not talking</button>
+  <p id="pickerMsg" class="note bad"></p>
+  <div id="pickerFaces" class="faces"></div>
+</dialog>
 
 <script type="module" src="js/control.js"></script>
 </body>

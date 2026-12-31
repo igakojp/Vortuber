@@ -1,9 +1,9 @@
-// VorTuber local server. No npm packages needed: run `node server.js`.
-//  - Serves the app from ./public
+// VorTuber's local server. The desktop app starts it (desktop/app.js).
+//  - Serves the pages in ./public: the control page only to the app, the overlay to OBS
 //  - Forwards /vortex/... to https://playvortex.io/... (Vortex sends no CORS headers, so the browser can't fetch it directly)
 //  - Downloads the MediaPipe tracking models once and serves them from ./cache (/mp/...)
 //  - Relays live tracking data from the control page to every OBS overlay over a WebSocket at /ws
-//  - Reads key presses for the avatar's keyboard while that is turned on (keys.ps1)
+//  - Reads the keys and the mouse for the avatar's keyboard and the expression shortcuts while those are used (keys.ps1)
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -13,6 +13,9 @@ const { spawn } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 7420;
 const PUBLIC = path.join(__dirname, 'public');
+const FILES = process.env.VORTUBER_FILES || __dirname; // where downloads are kept
+const CONTROL = path.join(PUBLIC, 'index.html');
+const KEY = process.env.VORTUBER_KEY; // the app sends this along, so the control page only opens there
 const VORTEX = 'https://playvortex.io';
 
 const TYPES = {
@@ -80,7 +83,7 @@ const MP_SOURCES = {
   lib: { base: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/`, ok: /^(vision_bundle\.mjs|wasm\/vision_wasm_internal\.(js|wasm)|wasm\/vision_wasm_nosimd_internal\.(js|wasm))$/ },
   models: { base: 'https://storage.googleapis.com/mediapipe-models/', ok: /^(pose_landmarker\/pose_landmarker_(lite|full|heavy)|hand_landmarker\/hand_landmarker|face_landmarker\/face_landmarker)\/float16\/(1|latest)\/[a-z_]+\.task$/ },
 };
-const MP_CACHE = path.join(__dirname, 'cache', 'mediapipe');
+const MP_CACHE = path.join(FILES, 'cache', 'mediapipe');
 const MP_TYPES = { '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.task': 'application/octet-stream' };
 const mpInflight = new Map();
 
@@ -116,10 +119,11 @@ function send(res, status, type, body) {
   res.end(body);
 }
 
-function serveStatic(res, pathname) {
+function serveStatic(req, res, pathname) {
   if (pathname === '/') pathname = '/index.html';
   const file = path.normalize(path.join(PUBLIC, decodeURIComponent(pathname)));
   if (!file.startsWith(PUBLIC)) return send(res, 403, 'text/plain', 'Forbidden');
+  if (file.toLowerCase() === CONTROL.toLowerCase() && (!KEY || req.headers['x-vortuber'] !== KEY)) return send(res, 403, 'text/plain; charset=utf-8', 'Open the VorTuber app to change your settings. For OBS, use /overlay.html');
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'text/plain', 'Not found');
     send(res, 200, TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', data);
@@ -133,7 +137,7 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/faces.json') return faces(res);
   const mp = u.pathname.match(/^\/mp\/(lib|models)\/(.+)$/);
   if (mp) return mediapipe(res, mp[1], mp[2]);
-  serveStatic(res, u.pathname);
+  serveStatic(req, res, u.pathname);
 });
 
 // ---------- Minimal WebSocket relay ----------
@@ -155,9 +159,11 @@ function broadcast(from, text) {
   for (const c of clients) if (c !== from && !c.destroyed) c.write(data);
 }
 
-// ---------- Key presses for the avatar's keyboard ----------
-// Only read while a control page has the keyboard turned on. They go to VorTuber's own pages and are never saved.
-const keyUsers = new Map(); // control page -> { hide }
+// ---------- Keys and mouse for the avatar's keyboard ----------
+// Only read while a control page has the keyboard turned on or an expression has a shortcut. With only shortcuts, no keys
+// are passed on. With the keyboard on, they go to VorTuber's own pages. They are never saved.
+const keyUsers = new Map(); // control page -> { on, hide, mouse, shortcuts, pause }
+const someUser = (test) => [...keyUsers.values()].some(test);
 let reader = null;
 let keyStatus = { state: 'off' };
 // Keys to show instead when the real ones are hidden: letters, numbers and the ones around them.
@@ -172,7 +178,8 @@ function setKeyStatus(state, message) {
 
 function sendKey(code, down) {
   if (down) {
-    const hide = [...keyUsers.values()].some((u) => u.hide);
+    if (!someUser((u) => u.on)) return;
+    const hide = someUser((u) => u.on && u.hide);
     shownAs.set(code, hide ? ANY_KEY[crypto.randomInt(ANY_KEY.length)] : code);
   }
   const shown = shownAs.get(code);
@@ -181,38 +188,84 @@ function sendKey(code, down) {
   broadcast(null, JSON.stringify({ type: 'key', code: shown, down }));
 }
 
+// ---------- Expressions: a shortcut turns one on, and the same one again turns it off ----------
+let expression = null; // the id of the one that is on
+const heldKeys = new Set(); // the real keys that are down
+const MODIFIERS = { ctrl: ['1d', 'e01d'], alt: ['38', 'e038'], shift: ['2a', '36'] };
+
+function setExpression(id) {
+  expression = typeof id === 'string' ? id : null;
+  broadcast(null, JSON.stringify({ type: 'expression', id: expression }));
+}
+
+function checkShortcut(code) {
+  if (someUser((u) => u.pause)) return;
+  const hits = [...keyUsers.values()].flatMap((u) => u.shortcuts)
+    .filter((s) => s.code === code && s.mods.every((m) => MODIFIERS[m].some((k) => heldKeys.has(k))))
+    .sort((a, b) => b.mods.length - a.mods.length); // Ctrl + F1 goes before F1
+  if (hits.length) setExpression(hits[0].id === expression ? null : hits[0].id);
+}
+
+const heldButtons = new Set();
+function sendClick(button, down) {
+  if (down) heldButtons.add(button); else heldButtons.delete(button);
+  broadcast(null, JSON.stringify({ type: 'click', button, down }));
+}
+
+function readLine(line) {
+  if (line === 'ready') return setKeyStatus('on');
+  const [kind, ...v] = line.split(' ');
+  if ((kind === 'd' || kind === 'u') && /^[0-9a-f]{1,4}$/.test(v[0])) {
+    if (kind === 'd') { heldKeys.add(v[0]); checkShortcut(v[0]); } else heldKeys.delete(v[0]);
+    return sendKey(v[0], kind === 'd');
+  }
+  const n = v.map(Number);
+  if (!n.every(Number.isFinite)) return;
+  if (kind === 'b') sendClick(n[0], n[1] === 1);
+  else if (kind === 'w') broadcast(null, JSON.stringify({ type: 'wheel', by: n[0] }));
+  else if (kind === 'm' && n.length === 6) broadcast(null, JSON.stringify({ type: 'mouse', all: [n[0] / 1000, n[1] / 1000], one: [n[2] / 1000, n[3] / 1000], move: [n[4], n[5]] }));
+}
+
+// The mouse is only read while a page shows it.
+function askMouse() { if (reader) reader.stdin.write(`mouse ${someUser((u) => u.on && u.mouse) ? 1 : 0}\n`); }
+
 function startKeys() {
   if (reader) return;
   if (process.platform !== 'win32') return setKeyStatus('error', 'The keyboard only works on Windows.');
   setKeyStatus('starting');
-  const run = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'keys.ps1'), String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'keys.ps1'), String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   reader = run;
+  const startedAt = Date.now();
+  run.stdin.on('error', () => {}); // it already stopped
+  askMouse();
   let rest = '';
   let problem = '';
   run.stdout.on('data', (chunk) => {
     if (run !== reader) return;
     const lines = (rest + chunk).split(/\r?\n/);
     rest = lines.pop();
-    for (const line of lines) {
-      if (line === 'ready') { setKeyStatus('on'); continue; }
-      const m = line.match(/^([du]) ([0-9a-f]{1,4})$/);
-      if (m) sendKey(m[2], m[1] === 'd');
-    }
+    lines.forEach(readLine);
   });
   run.stderr.on('data', (chunk) => { problem = (problem + chunk).slice(-500); });
   const ended = (why) => {
     if (run !== reader) return; // turned off on purpose
     reader = null;
+    heldKeys.clear();
     releaseKeys();
+    if (Date.now() - startedAt > 20000 && keyUsers.size) return startKeys(); // it worked until now, so start it again
     setKeyStatus('error', `Couldn't read the keyboard. ${why || problem}`.trim());
   };
   run.on('error', (err) => ended(err.message));
   run.on('close', () => ended(''));
 }
 
-function releaseKeys() { for (const code of [...shownAs.keys()]) sendKey(code, false); }
+function releaseKeys() {
+  for (const code of [...shownAs.keys()]) sendKey(code, false);
+  for (const button of [...heldButtons]) sendClick(button, false);
+}
 
 function stopKeys() {
+  heldKeys.clear();
   if (!reader) return;
   const run = reader;
   reader = null;
@@ -221,13 +274,20 @@ function stopKeys() {
 }
 
 function keyRequest(socket, m) {
-  if (m.on) {
-    keyUsers.set(socket, { hide: !!m.hide });
-    if (reader) setKeyStatus(keyStatus.state); else startKeys();
-  } else {
-    keyUsers.delete(socket);
-    if (!keyUsers.size) stopKeys();
-  }
+  const shortcuts = (Array.isArray(m.shortcuts) ? m.shortcuts : [])
+    .filter((s) => s && typeof s.id === 'string' && typeof s.code === 'string' && Array.isArray(s.mods) && s.mods.every((k) => Object.hasOwn(MODIFIERS, k)));
+  if (m.on || shortcuts.length) {
+    keyUsers.set(socket, { on: !!m.on, hide: !!m.hide, mouse: !!m.mouse, shortcuts, pause: !!m.pause });
+    if (reader) { askMouse(); setKeyStatus(keyStatus.state); } else startKeys();
+    if (!someUser((u) => u.on)) releaseKeys();
+  } else dropUser(socket);
+}
+
+function dropUser(socket) {
+  if (!keyUsers.delete(socket)) return;
+  if (!keyUsers.size) return stopKeys();
+  askMouse();
+  if (!someUser((u) => u.on)) releaseKeys();
 }
 
 // Only VorTuber's own pages may connect. Otherwise any website you visit could listen in.
@@ -241,6 +301,7 @@ server.on('upgrade', (req, socket) => {
   socket.setNoDelay(true);
   clients.add(socket);
   if (lastConfig) socket.write(frame(lastConfig));
+  socket.write(frame(JSON.stringify({ type: 'expression', id: expression })));
 
   let buf = Buffer.alloc(0);
   let parts = [];
@@ -270,32 +331,25 @@ server.on('upgrade', (req, socket) => {
         const text = Buffer.concat(parts).toString();
         parts = [];
         if (text.startsWith('{"type":"keys"')) { try { keyRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } continue; }
+        if (text.startsWith('{"type":"expression"')) { try { setExpression(JSON.parse(text).id); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"config"')) lastConfig = text;
         broadcast(socket, text);
       }
     }
   });
-  const drop = () => { clients.delete(socket); if (keyUsers.delete(socket) && !keyUsers.size) stopKeys(); };
+  const drop = () => { clients.delete(socket); dropUser(socket); };
   socket.on('close', drop);
   socket.on('error', drop);
 });
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    console.log('');
-    console.log(`  VorTuber is already running (port ${PORT} is in use), so this window isn't needed.`);
-    console.log(`  Use the page at http://localhost:${PORT}/ . To restart, close the other VorTuber window first.`);
-    console.log(`  (If another program uses port ${PORT}, start with a different one:  set PORT=7421 & node server.js)`);
-    process.exit(0);
+    console.log(`Port ${PORT} is already in use.`);
+    process.exit(98); // the desktop app looks for this number
   }
   throw err;
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log('');
-  console.log('  VorTuber is running.');
-  console.log(`  Control page (open in Chrome/Edge):  http://localhost:${PORT}/`);
-  console.log(`  OBS Browser Source URL:              http://localhost:${PORT}/overlay.html`);
-  console.log('');
-  console.log('  Leave this window open while streaming. Press Ctrl+C to stop.');
+  console.log('VorTuber is running.'); // the desktop app waits for this line
 });

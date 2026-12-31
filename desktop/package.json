@@ -1,0 +1,22 @@
+{
+  "name": "vortuber",
+  "productName": "VorTuber",
+  "version": "1.1.0",
+  "description": "Move a Vortex avatar with your webcam",
+  "author": "igakojp",
+  "private": true,
+  "main": "main.js",
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.igakojp.vortuber",
+    "files": ["main.js", "updater.js", "icon.png", "package.json"],
+    "extraResources": [{ "from": "vortuber", "to": "vortuber" }],
+    "electronLanguages": ["en-US"],
+    "publish": null,
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "icon.png" },
+    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "shortcutName": "VorTuber", "artifactName": "VorTuber-Setup.exe" }
+  }
+}

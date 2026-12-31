@@ -38,6 +38,7 @@ h3 output { float: right; font-weight: 400; color: var(--muted); }
 .link:hover { background: none; color: var(--text); }
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; min-width: 0; }
+.halves button { flex: 1; }
 input[type=range] { display: block; width: 100%; height: 24px; margin: 0; accent-color: var(--accent); }
 
 .check { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-height: 40px; cursor: pointer; }
@@ -80,6 +81,23 @@ input[type=color] { flex: none; width: 44px; height: 32px; padding: 3px; backgro
 .faces button:hover { border-color: #fff; }
 .faces button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .faces img { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+/* ---- Expressions ---- */
+.wide { width: 100%; }
+.expr { margin: 12px 0; padding: 10px; background: var(--rail); border: 1px solid var(--line); border-radius: 8px; }
+.expr.on { border-color: var(--on); }
+.expr .row button { font-size: 13px; }
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.slot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; font-size: 13px; background: var(--panel); }
+.slot img, .slot .none { width: 84px; height: 84px; border-radius: 6px; object-fit: contain; }
+.slot img { background: #dededc; }
+.slot .none { display: grid; place-items: center; border: 1px dashed var(--muted); color: var(--muted); font-size: 26px; }
+.keys button:first-child { flex: 1; min-width: 0; }
+.keys button:last-child { min-width: 76px; }
+.keys .waiting { border-color: var(--accent); color: var(--accent); }
+dialog { width: 520px; max-width: calc(100vw - 32px); max-height: 80vh; padding: 16px 18px; overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
+dialog::backdrop { background: rgb(0 0 0 / 55%); }
+dialog .faces { grid-template-columns: repeat(5, 1fr); margin-top: 12px; }
 
 /* ---- Preview ---- */
 .view { position: relative; min-width: 0; min-height: 0; background: repeating-conic-gradient(#28292b 0 25%, #222325 0 50%) 0 0 / 28px 28px; }
