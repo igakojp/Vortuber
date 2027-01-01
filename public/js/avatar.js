@@ -64,7 +64,7 @@ function loadTexture(id) {
     texLoader.load(faceUrl(id), (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.flipY = false;
-      tex.anisotropy = 4;
+      tex.anisotropy = 16;
       resolve(tex);
     }, undefined, () => resolve(null));
   });
@@ -100,8 +100,24 @@ export async function searchUsers(q) {
   return (Array.isArray(list) ? list : []).filter((u) => Number.isInteger(u.id));
 }
 
+// Colors stay as they are, but very bright ones level off gently, so that white things keep their shape.
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
+  vec3 CustomToneMapping( vec3 color ) {
+    float top = max( color.r, max( color.g, color.b ) );
+    return top > 0.7 ? color * ( ( 1.0 - 0.3 * exp( ( 0.7 - top ) / 0.3 ) ) / top ) : color;
+  }`);
+
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const lerp = (a, b, t) => a + (b - a) * t;
+
+// Moves now[key] to a goal like a spring that never overshoots: it picks up speed and slows down, instead of jumping
+// off at full speed whenever the goal changes. speed keeps how fast each value moves.
+function glide(now, speed, key, goal, w, dt) {
+  const off = now[key] - goal, v = speed[key] || 0, e = Math.exp(-w * dt), s = (v + w * off) * dt;
+  now[key] = goal + (off + s) * e;
+  speed[key] = (v - w * s) * e;
+}
+const glideTo = (now, speed, goal, w, dt) => { for (const key of ['x', 'y', 'z']) glide(now, speed, key, goal[key], w, dt); };
 
 // An orthonormal frame from a "down" direction d and a "side" hint s (s is made perpendicular to d).
 function frameFrom(d, s) {
@@ -123,15 +139,32 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = THREE.CustomToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  scene.add(new THREE.AmbientLight(0xffffff, 1.5));
-  const key = new THREE.DirectionalLight(0xffffff, 1.8);
-  key.position.set(1.5, 2, 3);
-  scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.5);
-  fill.position.set(-2, 0.5, 1);
-  scene.add(fill);
+  const reflections = makeReflections(renderer);
+  scene.environment = reflections;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xa9adb8, 1.3));
+  const sun = (strength, x, y, z) => {
+    const light = new THREE.DirectionalLight(0xffffff, strength);
+    light.target.position.set(0, 3.5, 0.5);
+    light.position.set(x, y, z).setLength(12).add(light.target.position);
+    scene.add(light, light.target);
+    return light;
+  };
+  const key = sun(1.9, 1.5, 2.4, 3);
+  sun(0.45, -2, 0.5, 1); // fills the other side
+  sun(0.8, -1.5, 2, -3); // from behind: a thin bright edge that sets it apart from the background
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -8, right: 8, top: 5.5, bottom: -5.5, near: 2, far: 22 });
+  key.shadow.normalBias = 0.03;
+  key.shadow.bias = -0.0008;
+  key.shadow.radius = 4;
+  // What the lit keys throw on the avatar.
+  const spills = [0, 1, 2].map(() => { const light = new THREE.PointLight(0xffffff, 0, 5, 1.6); scene.add(light); return light; });
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 200);
   const view = { framing: 'full', zoom: 1, lift: 0, smoothing: 0.5 };
@@ -140,9 +173,10 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   let loadGen = 0;
 
   // Live (smoothed) pose and the latest target pose.
-  const restArm = () => ({ on: false, rel: null, d: new THREE.Vector3(0, -1, 0), s: new THREE.Vector3(0, 0, 1) });
+  const restArm = () => ({ on: false, rel: null, d: new THREE.Vector3(0, -1, 0), s: new THREE.Vector3(0, 0, 1), speed: { rel: {}, d: {}, s: {} } });
   let target = null;
-  const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], hYaw: 0, hPitch: 0, hRoll: 0, busy: 0, glance: 0, look: 0, tap: 0, arms: [restArm(), restArm()] };
+  const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], legsTo: [new THREE.Quaternion(), new THREE.Quaternion()], swing: 0, swingSpeed: 0, talk: 0, free: 1, hYaw: 0, hPitch: 0, hRoll: 0, busy: 0, glance: 0, look: 0, tap: 0, arms: [restArm(), restArm()] };
+  const speed = {}; // of the values in live
 
   function resize() {
     const w = canvas.clientWidth || canvas.width;
@@ -193,6 +227,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     body.traverse((node) => {
       if (!node.isMesh) return;
       node.frustumCulled = false; // skinned parts move far from their rest bounds
+      node.castShadow = node.receiveShadow = true;
       for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
         if (seen.has(mat.uuid)) continue;
         seen.add(mat.uuid);
@@ -213,6 +248,8 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
           mat.vertexColors = false;
           mat.map = null;
         }
+        mat.envMapIntensity = 0.4;
+        mat.shadowSide = THREE.DoubleSide; // no light comes through where the arms touch the body
         mat.needsUpdate = true;
       }
     });
@@ -232,7 +269,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       obj.traverse((n) => {
         if (!n.isMesh) return;
         n.frustumCulled = false;
+        n.castShadow = n.receiveShadow = true;
         for (const m of Array.isArray(n.material) ? n.material : [n.material]) {
+          m.envMapIntensity = m.metalness > 0.5 ? 1.2 : 0.4;
           if (!m.transparent) continue;
           m.transparent = false;
           m.depthWrite = true;
@@ -399,18 +438,20 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
   // The torso bends at the hips. The legs stay under it, turning only partly, unless they are tracked.
   const DOWN = new THREE.Vector3(0, -1, 0);
-  function placeBody(legPose, k) {
+  function placeBody(legPose, k, idle) {
     const { hip, legs, group } = avatar;
     const hipNow = hip.clone().add(group.position);
-    placeBone('torso', hip, hipNow, new THREE.Quaternion().setFromEuler(new THREE.Euler(live.pitch, live.yaw, live.roll, 'YXZ')));
+    const ground = hipNow.clone().setY(hipNow.y - idle.y); // breathing doesn't lift the legs
+    placeBone('torso', hip, hipNow, new THREE.Quaternion().setFromEuler(new THREE.Euler(live.pitch + idle.pitch, live.yaw, live.roll + idle.roll, 'YXZ')));
     const pelvis = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, live.yaw * 0.5, live.roll * 0.25, 'YXZ'));
     legs.forEach((leg, i) => {
       const want = legPose && legPose[i];
       const goal = want && want.on
         ? new THREE.Quaternion().setFromUnitVectors(DOWN, V(want.d).normalize()).multiply(pelvis)
         : pelvis;
-      live.legs[i].slerp(goal, k);
-      placeBone(leg.key, leg.top, hipNow.clone().add(leg.top.clone().sub(hip).applyQuaternion(pelvis)), live.legs[i]);
+      live.legsTo[i].slerp(goal, k); // twice, so that they start and stop gently
+      live.legs[i].slerp(live.legsTo[i], k);
+      placeBone(leg.key, leg.top, ground.clone().add(leg.top.clone().sub(hip).applyQuaternion(pelvis)), live.legs[i]);
     });
   }
   // Vortex bodies are much wider than people. Between the shoulders, stretch the movement so the middle of
@@ -463,7 +504,6 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     mouseBuild: {}, mouseLook: {}, mouseLight: null, mouseNumbers: false, // see mouse.js
     caseColor: '#28292c', keyColor: '#1d1e20', sideColor: '#1d1e20', enterColor: '#1d1e20',
   };
-  let reflections = null;
   const MODEL = ['form', 'language'];
   const LOOK = ['effect', 'mouseEffect', 'mouseLook', 'color', 'color2', 'speed', 'bright', 'glow', 'strip', 'caseColor', 'keyColor', 'sideColor', 'enterColor'];
   const pick = (names) => JSON.stringify(names.map((n) => desk[n]));
@@ -488,7 +528,6 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     if (desk.mouse && !hadMouse) pointer.on = true;
     if (desk.on && made !== pick(MODEL)) {
       if (board) { if (mouse) mouse.group.removeFromParent(); scene.remove(board.group); board.dispose(); for (const p of typists) { p.held = []; p.key = null; } }
-      if (!reflections) reflections = makeReflections(renderer);
       board = createKeyboard({ ...desk, reflections });
       scene.add(board.group);
       made = pick(MODEL);
@@ -532,6 +571,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const aside = desk.mouse ? 0 : board.aside * scale;
     g.position.set((desk.turned ? aside : -aside) + desk.side, y, near + half * Math.cos(LEAN));
     g.updateMatrixWorld(true);
+    spills.forEach((light, i) => light.position.set((i - 1) * board.halfWidth * 0.66, -30, 0).applyMatrix4(g.matrixWorld));
   }
 
   function pressKey(code, down) {
@@ -733,15 +773,17 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
   function step(dt) {
     if (!avatar) return;
-    const k = 1 - Math.pow(Math.max(0.001, view.smoothing * 0.9), dt * 10); // higher smoothing = slower follow
+    // Higher smoothing = slower follow.
+    const w = -20 * Math.log(Math.max(0.001, view.smoothing * 0.9));
     const t = target;
     const L = avatar.armLen;
+    const follow = (key, goal) => glide(live, speed, key, goal, w, dt);
 
-    live.bodyX = lerp(live.bodyX, t ? t.body.x * L : 0, k);
-    live.bodyY = lerp(live.bodyY, t ? (t.body.y || 0) * L : 0, k);
-    live.pitch = lerp(live.pitch, t ? t.body.pitch || 0 : live.busy * 0.05, k);
-    live.roll = lerp(live.roll, t ? t.body.roll : live.busy * (typists[0].at > typists[1].at ? 0.02 : -0.02), k);
-    live.yaw = lerp(live.yaw, t ? t.body.yaw : 0, k);
+    follow('bodyX', t ? t.body.x * L : 0);
+    follow('bodyY', t ? (t.body.y || 0) * L : 0);
+    follow('pitch', t ? t.body.pitch || 0 : live.busy * 0.05);
+    follow('roll', t ? t.body.roll : live.busy * (typists[0].at > typists[1].at ? 0.02 : -0.02));
+    follow('yaw', t ? t.body.yaw : 0);
     // Without a camera the avatar types by itself: it looks down at the keys and moves along a little.
     const now = performance.now();
     const alone = desk.on && board && !t;
@@ -751,15 +793,34 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     live.glance = lerp(live.glance, alone ? (now - lastTap < 4000 ? 1 : 0.35) : 0, slow);
     live.look = lerp(live.look, alone && now - lastTap < 4000 ? THREE.MathUtils.clamp((typists[0].tip.x + typists[1].tip.x) / 2, -2, 2) : 0, slow);
     live.tap *= Math.exp(-dt * 13);
-    live.hYaw = lerp(live.hYaw, t ? t.head.yaw : live.look * 0.13, k);
-    live.hPitch = lerp(live.hPitch, t ? t.head.pitch : live.glance * 0.16 + live.busy * live.tap * 0.05, k);
-    live.hRoll = lerp(live.hRoll, t ? t.head.roll : 0, k);
+    follow('hYaw', t ? t.head.yaw : live.look * 0.13);
+    follow('hPitch', t ? t.head.pitch : live.glance * 0.16 + live.busy * live.tap * 0.05);
+    follow('hRoll', t ? t.head.roll : 0);
+
+    // Signs of life while there is no camera to follow: it breathes, looks around a little and nods along while talking.
+    live.free = lerp(live.free, t ? 0 : 1, slow);
+    live.talk = lerp(live.talk, talking ? 1 : 0, 1 - Math.exp(-dt * 8));
+    const clock = (Date.now() % 1e8) / 1000; // the same in the preview and in OBS
+    const breath = Math.sin(clock * 1.7) * live.free;
+    const calm = live.free * (1 - live.busy);
+    const speech = live.talk * live.free;
+    const idle = {
+      y: breath * 0.018 + speech * 0.02 * Math.abs(Math.sin(clock * 6.1)),
+      pitch: breath * 0.007,
+      roll: calm * 0.006 * Math.sin(clock * 0.53),
+      hYaw: calm * 0.05 * (Math.sin(clock * 0.37) + 0.5 * Math.sin(clock * 0.91 + 1)) + speech * 0.03 * Math.sin(clock * 2.3),
+      hPitch: -breath * 0.012 + speech * 0.045 * Math.sin(clock * 6.1) * (0.6 + 0.4 * Math.sin(clock * 1.9)),
+      hRoll: calm * 0.018 * Math.sin(clock * 0.47 + 2) + speech * 0.022 * Math.sin(clock * 3.1 + 1),
+    };
+    // Arms that hang down swing a little when the body moves.
+    const swingTo = THREE.MathUtils.clamp(-(speed.bodyX || 0) * 0.06 - live.roll * 0.3, -0.35, 0.35);
+    for (let n = 0; n < 4; n++) { live.swingSpeed += ((swingTo - live.swing) * 60 - live.swingSpeed * 6) * (dt / 4); live.swing += live.swingSpeed * (dt / 4); }
 
     const { bones, rest } = avatar;
     if (bones.root && rest.root) bones.root.position.copy(rest.root.pos);
-    avatar.group.position.set(live.bodyX, live.bodyY - live.busy * live.tap * 0.025, 0);
-    placeBody(t && t.legs, k);
-    turnBone('head', new THREE.Euler(live.hPitch, live.hYaw, live.hRoll, 'YXZ'));
+    avatar.group.position.set(live.bodyX, live.bodyY + idle.y - live.busy * live.tap * 0.025, 0);
+    placeBody(t && t.legs, 1 - Math.exp(-w * dt), idle);
+    turnBone('head', new THREE.Euler(live.hPitch + idle.hPitch, live.hYaw + idle.hYaw, live.hRoll + idle.hRoll, 'YXZ'));
     avatar.group.updateMatrixWorld(true);
 
     const shoulders = avatar.sides.map((side) => (bones.torso ? side.shoulderLocal.clone().applyMatrix4(bones.torso.matrixWorld) : side.shoulder.clone()));
@@ -769,23 +830,32 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       const a = live.arms[i];
       const want = t && t.arms && t.arms[i];
       const shoulderNow = shoulders[i];
-      const restRel = new THREE.Vector3(0, -L, 0);
+      const aside = Math.sin(live.roll); // along the body, which an arm can't swing into
+      const swing = i ? Math.max(live.swing, aside) : Math.min(live.swing, aside);
+      const hang = new THREE.Vector3(swing + (i ? 1 : -1) * 0.02 * (1 + breath), -1, 0).normalize();
+      const restRel = hang.clone().multiplyScalar(L);
       const goalRel = goals[i] ? goals[i].clone().sub(shoulderNow) : restRel;
-      const goalD = want && want.on ? V(want.d) : new THREE.Vector3(0, -1, 0);
+      const goalD = want && want.on ? V(want.d) : hang;
       const goalS = want && want.on ? V(want.s) : new THREE.Vector3(0, 0, 1);
       if (!a.rel) a.rel = restRel.clone();
       if (typing[i]) {
         a.rel.copy(typing[i]).sub(shoulderNow);
+        a.speed = { rel: {}, d: {}, s: {} };
         placeArm(side, typing[i], a.d, a.s);
         return;
       }
-      const ka = want && want.on ? k : k * 0.5; // drift back to the side more gently
-      a.rel.lerp(goalRel, ka);
-      a.d.lerp(goalD, ka).normalize();
-      a.s.lerp(goalS, ka).normalize();
+      const wa = want && want.on ? w : w * 0.5; // drift back to the side more gently
+      glideTo(a.rel, a.speed.rel, goalRel, wa, dt);
+      glideTo(a.d, a.speed.d, goalD, wa, dt);
+      glideTo(a.s, a.speed.s, goalS, wa, dt);
+      a.d.normalize();
+      a.s.normalize();
       placeArm(side, shoulderNow.add(a.rel), a.d, a.s);
     });
     avatar.group.updateMatrixWorld(true);
+
+    const colors = desk.on && board ? board.spill() : null;
+    spills.forEach((light, i) => { light.intensity = colors ? 1.2 : 0; if (colors) light.color.copy(colors[i]); });
   }
 
   let last = performance.now();

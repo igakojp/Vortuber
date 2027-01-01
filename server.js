@@ -18,6 +18,19 @@ const CONTROL = path.join(PUBLIC, 'index.html');
 const KEY = process.env.VORTUBER_KEY; // the app sends this along, so the control page only opens there
 const VORTEX = 'https://playvortex.io';
 
+// Changes whenever one of the pages does. OBS keeps its page open during an update, so that is how the page finds out.
+const VERSION = (() => {
+  const hash = crypto.createHash('sha1');
+  const add = (dir) => {
+    for (const f of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const at = path.join(dir, f.name);
+      if (f.isDirectory()) add(at); else hash.update(path.relative(PUBLIC, at)).update(fs.readFileSync(at));
+    }
+  };
+  add(PUBLIC);
+  return hash.digest('hex');
+})();
+
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml',
@@ -300,6 +313,7 @@ server.on('upgrade', (req, socket) => {
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   socket.setNoDelay(true);
   clients.add(socket);
+  socket.write(frame(JSON.stringify({ type: 'version', id: VERSION })));
   if (lastConfig) socket.write(frame(lastConfig));
   socket.write(frame(JSON.stringify({ type: 'expression', id: expression })));
 

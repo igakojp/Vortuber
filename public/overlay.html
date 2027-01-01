@@ -39,9 +39,19 @@
   if (fixedUser) showUser(fixedUser);
   else msg.textContent = 'VorTuber: waiting for the app…';
 
+  // After an update of the app this page loads itself again, so nobody has to refresh it in OBS.
+  let version = null;
+  async function checkVersion(id) {
+    if (version === null || version === id) { version = id; return; }
+    // Only once the new page can be loaded for sure: OBS would stay on an error page.
+    const ready = await fetch(location.href, { cache: 'no-store' }).then((r) => r.ok, () => false);
+    if (ready) location.reload(); else setTimeout(checkVersion, 1000, id);
+  }
+
   let talkTimer = 0;
   createLink((m) => {
     if (m.type === 'pose') stage.setPose(m.pose);
+    else if (m.type === 'version') checkVersion(m.id);
     else if (m.type === 'talk') {
       stage.setTalking(m.on);
       clearTimeout(talkTimer);

@@ -50,7 +50,7 @@ const TYPES = {
     front: [-0.94, 1.4, 0.6], back: [0.4, 1.85, 0.4], split: -0.12, slope: 0.08, edge: 0.84, seam: 0.2, sharp: true, rough: [0.62, 0.3], gripStyle: 'triangles',
     wheel: { t: -0.5, r: 12.5, metal: true }, topButtons: [-0.24, -0.11], logo: 0.5,
     extras: [
-      { on: 'top', look: 'side', at: [[-0.15, -0.97], [0.15, -0.97], [0.17, -0.1], [0.12, 0.12], [-0.12, 0.12], [-0.17, -0.1]], r: 0.8, lift: 0.35 },
+      { on: 'top', look: 'side', at: [[-0.15, -0.945], [0.15, -0.945], [0.17, -0.1], [0.12, 0.12], [-0.12, 0.12], [-0.17, -0.1]], r: 0.8, lift: 0.35 },
       { on: 'top', look: 'main', at: [[-0.1, 0.17], [0.1, 0.17], [0.62, -0.02], [0.66, 0.5], [0.3, 0.86], [-0.3, 0.86], [-0.6, 0.5], [-0.6, 0.06]], r: 1, lift: 0.5 },
     ],
     sideShapes: { 3: [[[0.86, -0.36], [0.86, -0.02], [0.68, 0.03], [0.68, -0.32]], [[0.86, 0.02], [0.86, 0.34], [0.68, 0.38], [0.68, 0.07]], [[0.62, -0.52], [0.62, -0.3], [0.42, -0.24], [0.42, -0.44]]] },
@@ -63,7 +63,7 @@ const TYPES = {
     T: [[-1, 17], [-0.75, 26], [-0.35, 37], [0.08, 43], [0.45, 40], [0.8, 28], [1, 16]],
     el: 2.7, er: 2.1, bl: 0.45, br: [[-1, 0.42], [0, 0.52], [1, 0.4]], il: [[-1, 0.92], [0, 0.95], [1, 0.9]], ir: [[-1, 0.9], [-0.5, 0.95], [-0.05, 1.3], [0.35, 1.28], [0.75, 0.98], [1, 0.9]],
     front: [-0.88, 2.4, 0.6], back: [0.25, 2.1, 0.45], split: 0.12, edge: 0.84, seam: 0.2, wheel: { t: -0.6, r: 12 }, topButtons: [-0.27, -0.08], logo: 0.56,
-    extras: [{ on: 'top', look: 'side', at: [[-0.17, -0.98], [0.17, -0.98], [0.17, 0.1], [0.1, 0.2], [-0.1, 0.2], [-0.17, 0.1]], r: 2, lift: 0.3 }],
+    extras: [{ on: 'top', look: 'side', at: [[-0.17, -0.955], [0.17, -0.955], [0.17, 0.1], [0.1, 0.2], [-0.1, 0.2], [-0.17, 0.1]], r: 2, lift: 0.3 }],
     side: [[-0.44, 0.44], [0.22, 0.82]], gripStyle: 'dots',
   },
   // A big soft rest for the thumb, and wheels of metal.
@@ -221,7 +221,7 @@ function shapeOf({ type, wide, long, tall }) {
     s.extras = [[-1, 3 * H - 0.32, 2 * H + q], [1, 3 * H + 0.32, 4 * H - q]].map(([k, a, b]) => main([[k * 0.88, bt - 0.04], [k * 0.88, -0.88], [k * 0.2, -0.86], ...bite(a, b)], { r: 2 }));
   } else if (s.mainShapes) s.mains = s.mainShapes.map((at) => main(at));
   else {
-    const edge = [s.leftEdge || s.edge, s.edge], z0 = -0.975;
+    const edge = [s.leftEdge || s.edge, s.edge], z0 = -0.955;
     s.mains = [-1, 1].map((k, n) => main([[m + k * g, z0], [k * edge[n], z0 + s.chamfer], [k * edge[n], s.split - s.slope * (k < 0 ? 1 : -0.3)], [m + k * g, s.split]]));
   }
 
@@ -338,7 +338,7 @@ function facing(index, pos, p) {
 }
 function gapAround(s, p) {
   const { points, inward } = edgeOf(s, p);
-  const wide = p.gap ?? 0.75, n = points.length, pos = [], index = [];
+  const wide = p.gap ?? 0.5, n = points.length, pos = [], index = [];
   points.forEach((q, i) => {
     const [x, z] = inward[i];
     pos.push(...above(s, p, q[0] - x * wide, q[1] - z * wide, 0.28), ...above(s, p, q[0] + x * 1.1, q[1] + z * 1.1, 0.28));
@@ -511,7 +511,8 @@ function pattern(kind) {
 function shadow() {
   const t = canvasTexture(128, 128), x = t.image.getContext('2d');
   const g = x.createRadialGradient(64, 64, 20, 64, 64, 64);
-  g.addColorStop(0, 'rgba(0,0,0,.75)');
+  g.addColorStop(0, 'rgba(0,0,0,.55)');
+  g.addColorStop(0.5, 'rgba(0,0,0,.2)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   x.fillStyle = g;
   x.fillRect(0, 0, 128, 128);
@@ -546,7 +547,9 @@ function padGeometry(points, width, depth) {
     for (const o of [0, n]) index.push(o + i, o + i + n, o + j + n, o + i, o + j + n, o + j);
     index.push(3 * n, 2 * n + j, 2 * n + i);
   }
-  return geometry(pos, index, uv);
+  const g = geometry(pos, index, uv);
+  for (let i = 2 * n; i <= 3 * n; i++) g.attributes.normal.setXYZ(i, 0, 1, 0); // the top is flat
+  return g;
 }
 // The light around the pad: a thin band on top and on the side. Each point of the edge has a light of its own.
 function padLight(points) {
@@ -566,7 +569,8 @@ function padLight(points) {
   return g;
 }
 function paintPad(texture, design, a, b) {
-  const c = texture.image, x = c.getContext('2d'), N = c.width;
+  const c = texture.image, x = c.getContext('2d'), N = 512;
+  x.setTransform(c.width / N, 0, 0, c.height / N, 0, 0);
   x.fillStyle = a;
   x.fillRect(0, 0, N, N);
   x.strokeStyle = x.fillStyle = b;
@@ -583,6 +587,13 @@ function paintPad(texture, design, a, b) {
   if (design === 'split') { x.beginPath(); x.moveTo(N * 0.62, 0); x.lineTo(N, 0); x.lineTo(N, N); x.lineTo(N * 0.3, N); x.fill(); }
   if (design === 'fade') { const g = x.createLinearGradient(0, 0, N, N); g.addColorStop(0, a); g.addColorStop(1, b); x.fillStyle = g; x.fillRect(0, 0, N, N); }
   if (design === 'stripes') { x.lineWidth = 20; x.beginPath(); for (let i = -N; i < N; i += 64) { x.moveTo(i, N); x.lineTo(i + N, 0); } x.stroke(); }
+  // The weave of the cloth, and a seam around the edge.
+  const img = x.getImageData(0, 0, c.width, c.height);
+  for (let i = 0, p = 0; i < c.height; i++) for (let j = 0; j < c.width; j++, p += 4) {
+    const v = ((i + j) % 4 < 2 ? 2 : -2) + (Math.random() - 0.5) * 9;
+    for (let n = 0; n < 3; n++) img.data[p + n] += v;
+  }
+  x.putImageData(img, 0, 0);
   texture.needsUpdate = true;
 }
 
@@ -598,12 +609,13 @@ export function createMouse(reflections, want = {}, mirrored = false, before = n
   const mainLook = shine(s.rough[1]);
   const parts = shine(0.45);
   const rubber = shine(0.75, { flatShading: true });
+  const cord = shine(0.7);
   const grip = shine(0.95, { map: pattern(s.gripStyle) });
   const metal = shine(0.28, { color: '#b9bcc2', metalness: 0.85, envMapIntensity: 1.6 });
   const gap = new THREE.MeshStandardMaterial({ color: '#050506', roughness: 1, side: THREE.DoubleSide });
   const lit = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const wheelLight = new THREE.MeshBasicMaterial({ color: '#000000' });
-  const cloth = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide, map: canvasTexture(512, 512) });
+  const cloth = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide, map: canvasTexture(1024, 1024) });
 
   // The pad
   const hasPad = build.pad !== 'none';
@@ -656,7 +668,7 @@ export function createMouse(reflections, want = {}, mirrored = false, before = n
     const tire = new THREE.Mesh(knurled(wheelR, 6.4, 30), s.wheel.metal ? metal : rubber);
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(wheelR - 1.6, wheelR - 1.6, 6, 32).rotateZ(Math.PI / 2), gap);
     wheel.add(tire, hub);
-    for (const x of [-3.2, 3.2]) wheel.add(new THREE.Mesh(new THREE.TorusGeometry(wheelR - 1.9, 0.75, 8, 40).rotateY(Math.PI / 2).translate(x, 0, 0), wheelLight));
+    for (const x of [-3.2, 3.2]) wheel.add(new THREE.Mesh(new THREE.TorusGeometry(wheelR - 3.1, 0.65, 8, 48).rotateY(Math.PI / 2).translate(x * 1.03, 0, 0), wheelLight));
     holder.add(wheel);
     holder.position.set(wheelX, wheelY, wheelZ);
     if (s.wheel.tilt) holder.rotation.z = -s.wheel.tilt;
@@ -716,13 +728,13 @@ export function createMouse(reflections, want = {}, mirrored = false, before = n
   let cable = null;
   if (build.cable) {
     const bend = [[0, 0, 0], [0, 0, -8], [0, -4, -15], [0, -14, -18], [0, -60, -18]].map((p) => new THREE.Vector3(...p));
-    cable = { flat: new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 1, 8).rotateX(Math.PI / 2).translate(0, 0, -0.5), rubber), hang: new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bend), 20, 2, 8), rubber) };
+    cable = { flat: new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 1, 16).rotateX(Math.PI / 2).translate(0, 0, -0.5), cord), hang: new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bend), 48, 2, 16), cord) };
     group.add(cable.flat, cable.hang);
-    const relief = new THREE.Mesh(new THREE.CylinderGeometry(2, 3.4, 15, 14).rotateX(-Math.PI / 2), rubber);
+    const relief = new THREE.Mesh(new THREE.CylinderGeometry(2, 3.4, 15, 24).rotateX(-Math.PI / 2), cord);
     relief.position.set(0, 5, -s.l - 4);
     body.add(relief);
   }
-  group.traverse((m) => { m.frustumCulled = false; });
+  group.traverse((m) => { m.frustumCulled = false; m.castShadow = m.receiveShadow = !!(m.isMesh && m.material.isMeshStandardMaterial); });
 
   const mains = mirrored ? [2, 1] : [1, 2]; // the left button is on the left for everyone
   const depth = [0, 0];
@@ -779,6 +791,7 @@ export function createMouse(reflections, want = {}, mirrored = false, before = n
       for (const b of sides) b.m.material.color.set(c.side);
       if (ball) ball.material.color.set(own ? mouseLook.ball : s.ball.color);
       rubber.color.set(c.wheel);
+      cord.color.set(c.wheel);
       grip.color.set(own ? c.body : c.side).multiplyScalar(0.8);
 
       paintPad(cloth.map, mouseLook.design || 'plain', c.pad, c.pad2);
@@ -834,7 +847,7 @@ export function createMouse(reflections, want = {}, mirrored = false, before = n
       }
     },
     dispose() {
-      const materials = new Set([plastic, mainLook, parts, rubber, grip, metal, gap, lit, wheelLight, cloth]);
+      const materials = new Set([plastic, mainLook, parts, rubber, cord, grip, metal, gap, lit, wheelLight, cloth]);
       group.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); materials.add(m.material); } });
       rim.geometry.dispose();
       for (const m of materials) { m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); }

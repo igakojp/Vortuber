@@ -72,7 +72,7 @@ Windows only reports two side buttons. If your mouse has more and they type 1, 2
 
 ## OBS
 
-The link for OBS is `http://localhost:7420/overlay.html`. Keep VorTuber running while you stream. Its window can be closed.
+The link for OBS is `http://localhost:7420/overlay.html`. Keep VorTuber running while you stream. Its window can be closed. When VorTuber updates, the page in OBS gets the new version by itself.
 
 You can add these to the end of the link:
 

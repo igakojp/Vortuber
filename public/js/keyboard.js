@@ -176,17 +176,20 @@ function layout(form, language) {
 // Everything is a rounded rectangle that changes from ring to ring, from the bottom up and then in to the middle.
 // The tall Enter key also has a notch: the front left part, up to notch[0] and from notch[1] on, is missing.
 const CORNER = 5; // points per corner
+const SIDE = 3; // and between two corners, so that hollow surfaces bend smoothly
+const lerp = (a, b, f) => a + (b - a) * f;
 export class Shape {
-  constructor() { this.pos = []; this.uv = []; this.color = []; this.light = []; this.bleed = []; this.index = []; }
+  constructor() { this.pos = []; this.uv = []; this.color = []; this.light = []; this.bleed = []; this.index = []; this.facing = new Map(); }
 
   // rect: [x0, z0, x1, z1]; r: corner radius, or one each for [back left, back right, front right, front left].
   // light: which light shines through it.
-  // rings: { rect, r, notch, y: number or (x, z) => number, shade, bleed, sharp }. sharp starts a crease.
+  // rings: { rect, r, notch, y: number or (x, z) => number, shade, bleed, sharp, smooth }. sharp starts a crease.
+  // smooth: it is part of a surface that y describes, so which way it faces comes from y too.
   add(rings, light = 0) {
     const start = this.pos.length / 3;
-    const n = CORNER * (rings[0].notch ? 6 : 4);
+    const n = (CORNER + SIDE) * (rings[0].notch ? 6 : 4);
     let last = -1;
-    const ring = ({ rect: [x0, z0, x1, z1], r, notch, y, shade = 1, bleed = 0 }) => {
+    const ring = ({ rect: [x0, z0, x1, z1], r, notch, y, shade = 1, bleed = 0, smooth }) => {
       const at = this.pos.length / 3;
       const radii = Array.isArray(r) ? r : [r, r, r, r];
       const corners = [[x0, z0, 1, 1, Math.PI], [x1, z0, -1, 1, 1.5 * Math.PI], [x1, z1, -1, -1, 0], [x0, z1, 1, -1, 0.5 * Math.PI]];
@@ -196,17 +199,25 @@ export class Shape {
         corners.splice(3, 1, [nx, z1, 1, -1, 0.5 * Math.PI], [nx, nz, -1, 1, 0, -1], [x0, nz, 1, -1, 0.5 * Math.PI]);
         radii.splice(3, 1, radii[3], radii[3], radii[3]);
       }
-      corners.forEach(([cx, cz, sx, sz, from, turn = 1], c) => {
-        for (let i = 0; i < CORNER; i++) {
-          const a = from + turn * (i / (CORNER - 1)) * (Math.PI / 2);
-          const x = cx + sx * radii[c] + Math.cos(a) * radii[c];
-          const z = cz + sz * radii[c] + Math.sin(a) * radii[c];
-          this.pos.push(x, typeof y === 'function' ? y(x, z) : y, z);
-          this.uv.push(x / WIDTH, 1 - z / DEPTH);
-          this.color.push(shade, shade, shade);
-          this.light.push(light);
-          this.bleed.push(bleed);
+      const bends = corners.map(([cx, cz, sx, sz, from, turn = 1], c) => Array.from({ length: CORNER }, (_, i) => {
+        const a = from + turn * (i / (CORNER - 1)) * (Math.PI / 2);
+        return [cx + sx * radii[c] + Math.cos(a) * radii[c], cz + sz * radii[c] + Math.sin(a) * radii[c]];
+      }));
+      const put = ([x, z]) => {
+        if (smooth) {
+          const e = 0.05, slope = (dx, dz) => (typeof y === 'function' ? (y(x + dx, z + dz) - y(x - dx, z - dz)) / (2 * e) : 0);
+          this.facing.set(this.pos.length / 3, new THREE.Vector3(-slope(e, 0), 1, -slope(0, e)).normalize());
         }
+        this.pos.push(x, typeof y === 'function' ? y(x, z) : y, z);
+        this.uv.push(x / WIDTH, 1 - z / DEPTH);
+        this.color.push(shade, shade, shade);
+        this.light.push(light);
+        this.bleed.push(bleed);
+      };
+      bends.forEach((bend, c) => {
+        bend.forEach(put);
+        const a = bend[CORNER - 1], b = bends[(c + 1) % bends.length][0];
+        for (let i = 1; i <= SIDE; i++) { const f = i / (SIDE + 1); put([lerp(a[0], b[0], f), lerp(a[1], b[1], f)]); }
       });
       return at;
     };
@@ -230,6 +241,7 @@ export class Shape {
     const mz = (z0 + (notch ? notch[1] : z1)) / 2;
     return steps.map((f) => ({
       rect: [mx + (x0 - mx) * f, mz + (z0 - mz) * f, mx + (x1 - mx) * f, mz + (z1 - mz) * f],
+      smooth: true,
       r: (Array.isArray(r) ? r : [r, r, r, r]).map((v) => v * f), y, shade,
       notch: notch && [mx + (notch[0] - mx) * f, mz + (notch[1] - mz) * f],
     }));
@@ -244,6 +256,7 @@ export class Shape {
     g.setAttribute('bleed', new THREE.Float32BufferAttribute(this.bleed, 1));
     g.setIndex(this.index);
     g.computeVertexNormals();
+    for (const [i, n] of this.facing) g.attributes.normal.setXYZ(i, n.x, n.y, n.z);
     return g;
   }
 }
@@ -266,7 +279,7 @@ function addKey(shape, key, light) {
   const y = (px, pz) => {
     const a = Math.min(1, Math.abs(px - mx) / ((top[2] - top[0]) / 2));
     const b = Math.min(1, Math.abs(pz - mz) / ((top[3] - top[1]) / 2));
-    const curve = bar ? 0.9 * (1 - b * b) : -1.1 * (1 - a ** (wide > 1.3 ? 4 : 2));
+    const curve = bar ? 0.9 * (1 - b * b) : -1.15 * (1 - a ** (wide > 1.3 ? 4 : 2)) * (1 - 0.35 * b * b);
     return row.h - (pz - mz) * row.slope + curve;
   };
   key.at = { x: mx, z: cut(0, 0) ? mz - U / 2 : mz };
@@ -275,15 +288,15 @@ function addKey(shape, key, light) {
     { rect: foot, r: 1.2, notch: cut(0, 0), y: 1.2, shade: 0.3, bleed: 1 },
     { rect: inset(foot, 1.7, 1, 2.1), r: 1.5, y: (px, pz) => row.h * 0.62 - (pz - mz) * row.slope * 0.6, notch: cut(1.7, 2.1), shade: 0.6, bleed: 0.25 },
     { rect: rim, r: 1.6, y: (px, pz) => row.h - 0.9 - (pz - mz) * row.slope, notch: cut(2.5, 3.2), shade: 0.8 },
-    { rect: inset(foot, 2.8, 1.8, 3.5), r: 1.7, y: (px, pz) => row.h - 0.25 - (pz - mz) * row.slope, notch: cut(2.8, 3.5), shade: 1.5 },
-    { rect: top, r: 1.7, y, notch: cut(3.3, 4), shade: 1.25 },
+    { rect: inset(foot, 2.8, 1.8, 3.5), r: 1.7, y: (px, pz) => row.h - 0.25 - (pz - mz) * row.slope, notch: cut(2.8, 3.5), shade: 1.3 },
+    { rect: top, r: 1.7, y, notch: cut(3.3, 4), shade: 1.12, smooth: true },
     ...Shape.fill(top, 1.7, y, 1, [0.85, 0.6, 0.3, 0], cut(3.3, 4)),
   ], light);
   // The little bars on F and J that fingers find their place with.
   if (key.code === '21' || key.code === '24') {
-    const bar = [mx - 2.2, top[3] - 2.1, mx + 2.2, top[3] - 1.2];
-    const h = y(mx, top[3] - 1.6);
-    key.part.count += shape.add([{ rect: bar, r: 0.4, y: h - 0.2, shade: 0.9 }, { rect: inset(bar, 0.2), r: 0.25, y: h + 0.5, shade: 1.6 }, ...Shape.fill(inset(bar, 0.2), 0.25, h + 0.5, 1.6, [0])], light).count;
+    const bar = [mx - 2.2, top[3] - 2.3, mx + 2.2, top[3] - 1.2];
+    const h = (px, pz) => y(mx, pz) + 0.45;
+    key.part.count += shape.add([{ rect: bar, r: 0.4, y: (px, pz) => h(px, pz) - 0.7, shade: 0.9 }, { rect: inset(bar, 0.25), r: 0.25, y: h, shade: 1.5, smooth: true }, ...Shape.fill(inset(bar, 0.25), 0.25, h, 1.5, [0])], light).count;
   }
 }
 
@@ -309,7 +322,7 @@ function caseShape({ width, back: first, palm: rest }) {
     { rect: plate, r: back, y: -12, shade: 0.7 },
     { rect: plate, r: back, y: -2, shade: 0.9 },
     { rect: inset(plate, 0.6, 0.6, rest ? 0.2 : 0.6), r: back, y: -0.6, shade: 1.3 },
-    { rect: inset(plate, 2, 2, rest ? 0.6 : 2), r: back, y: 0, sharp: true },
+    { rect: inset(plate, 2, 2, rest ? 0.6 : 2), r: back, y: 0, smooth: true },
     ...Shape.fill(inset(plate, 2, 2, rest ? 0.6 : 2), back, 0, 1, steps),
   ]);
   if (!rest) return shape.build();
@@ -322,21 +335,21 @@ function caseShape({ width, back: first, palm: rest }) {
     { rect: palm, r: front, y: -13, shade: 0.7 },
     { rect: palm, r: front, y: roll(2.6), shade: 0.9 },
     { rect: inset(palm, 0.7, 0.2, 0.9), r: front, y: roll(0.8), shade: 1.25 },
-    { rect: inset(palm, 2.4, 0.6, 2.8), r: front, y: roll(0) },
+    { rect: inset(palm, 2.4, 0.6, 2.8), r: front, y: roll(0), smooth: true },
     ...Shape.fill(inset(palm, 2.4, 0.6, 2.8), front, roll(0), 1, steps),
   ]);
   return shape.build();
 }
 
 // ---- Pictures: the letters, and the plastic of the case ----
-const PX = 2048 / WIDTH; // pixels per millimetre
-function canvas() {
+function canvas(width) {
+  const PX = width / WIDTH; // pixels per millimetre
   const c = document.createElement('canvas');
-  c.width = 2048;
+  c.width = width;
   c.height = Math.round(DEPTH * PX);
   const ctx = c.getContext('2d');
   ctx.scale(PX, PX);
-  return { c, ctx };
+  return { c, ctx, PX };
 }
 const FONT = 'Bahnschrift, "Segoe UI", "Yu Gothic UI", sans-serif';
 
@@ -392,7 +405,7 @@ function writeLegend(c, key) {
 
 // White on black: the light under each key gives the letters their color.
 function paintLegends(keys, buttons) {
-  const { c, ctx } = canvas();
+  const { c, ctx } = canvas(4096);
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, WIDTH, DEPTH);
   ctx.textAlign = 'center';
@@ -408,7 +421,7 @@ function paintLegends(keys, buttons) {
 
 // Light, so that the color of the case can be set.
 function paintCase(keys, { buttons, lamps, palm }) {
-  const { c, ctx } = canvas();
+  const { c, ctx, PX } = canvas(2048);
   ctx.fillStyle = '#f4f4f4';
   ctx.fillRect(0, 0, WIDTH, DEPTH);
   // The shadow the keys and buttons throw on the plate.
@@ -430,7 +443,7 @@ function paintCase(keys, { buttons, lamps, palm }) {
   return c;
 }
 
-const texture = (c) => Object.assign(new THREE.CanvasTexture(c), { colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
+const texture = (c) => Object.assign(new THREE.CanvasTexture(c), { colorSpace: THREE.SRGBColorSpace, anisotropy: 16 });
 
 // ---- Light ----
 const wrap = (v) => v - Math.floor(v);
@@ -533,6 +546,11 @@ function lightShader(uniforms) {
   };
 }
 
+// The lamps that stand for the light of the keys are for what is above the keyboard, not for the keyboard itself.
+const ownLight = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('NUM_POINT_LIGHTS > 0', '0 > 1'));
+};
+
 // The light that lands on the plate around the keys. One soft square per key, added on top of the case.
 function glowMesh(keys, uniforms) {
   const pos = [], from = [], half = [], light = [], index = [];
@@ -571,7 +589,7 @@ export function edgePoints(x0, z0, x1, z1, r) {
   const points = [];
   const corners = [[x0 + r, z0 + r, Math.PI], [x1 - r, z0 + r, 1.5 * Math.PI], [x1 - r, z1 - r, 0], [x0 + r, z1 - r, 0.5 * Math.PI]];
   corners.forEach(([cx, cz, a0], c) => {
-    for (let i = 0; i < 5; i++) { const a = a0 + (i / 4) * (Math.PI / 2); points.push({ x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r }); }
+    for (let i = 0; i < 9; i++) { const a = a0 + (i / 8) * (Math.PI / 2); points.push({ x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r }); }
     const last = points[points.length - 1];
     const [nx, nz, na] = corners[(c + 1) % 4];
     const next = { x: nx + Math.cos(na) * r, z: nz + Math.sin(na) * r };
@@ -691,13 +709,15 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
   let stale = true; // the lights have to be worked out again
 
   const caps = new THREE.Mesh(shape.build(), new THREE.MeshStandardMaterial({
-    color: '#ffffff', roughness: 0.42, envMap: reflections, envMapIntensity: 0.45, vertexColors: true, emissive: '#ffffff', emissiveMap: texture(paintLegends(keys, parts.buttons)),
+    color: '#ffffff', roughness: 0.56, envMap: reflections, envMapIntensity: 0.45, vertexColors: true, emissive: '#ffffff', emissiveMap: texture(paintLegends(keys, parts.buttons)),
   }));
-  caps.material.onBeforeCompile = lightShader(uniforms);
+  const lettered = lightShader(uniforms);
+  caps.material.onBeforeCompile = (shader) => { lettered(shader); ownLight(shader); };
   const place = caps.geometry.attributes.position;
   place.setUsage(THREE.DynamicDrawUsage);
   const restY = Float32Array.from({ length: place.count }, (_, i) => place.getY(i));
-  const body = new THREE.Mesh(caseShape(parts), new THREE.MeshStandardMaterial({ color: '#28292c', map: texture(paintCase(keys, parts)), roughness: 0.5, envMap: reflections, envMapIntensity: 0.4, vertexColors: true }));
+  const body = new THREE.Mesh(caseShape(parts), new THREE.MeshStandardMaterial({ color: '#28292c', map: texture(paintCase(keys, parts)), roughness: 0.64, envMap: reflections, envMapIntensity: 0.4, vertexColors: true }));
+  body.material.onBeforeCompile = ownLight;
 
   // The cable leaves at the back and tucks in under the keyboard.
   const rubber = new THREE.MeshStandardMaterial({ color: '#141415', roughness: 0.8 });
@@ -715,7 +735,9 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
   const shadows = [0, 1].map(() => shadowMesh(parts.width / 2, half));
   group.add(...shadows);
   for (const m of solid) { m.position.set(-parts.width / 2, 0, -midZ); m.frustumCulled = false; group.add(m); }
+  for (const m of [caps, body, cable, sleeve]) m.castShadow = m.receiveShadow = true;
 
+  const spill = [0, 1, 2].map(() => new THREE.Color());
   return {
     group,
     half, // from its middle to its front edge
@@ -756,9 +778,18 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
       if (!point) return;
       m.position.set(point.x, 12.4, point.z);
       m.material.uniforms.at.value.set(point.x, point.z);
-      m.material.uniforms.dark.value = 0.5 * Math.max(0, 1 - Math.max(0, point.y - 10) / 160);
+      m.material.uniforms.dark.value = 0.3 * Math.max(0, 1 - Math.max(0, point.y - 10) / 160);
     },
     release() { for (const k of [...keys, ...buttons]) k.down = false; },
+    // The light the keys throw on what is above them: the left, the middle and the right third.
+    spill() {
+      for (const c of spill) c.setRGB(0, 0, 0);
+      if (!glow.visible) return spill;
+      const d = lights.image.data;
+      keys.forEach((k, i) => { const c = spill[Math.min(2, Math.floor((k.x / parts.width) * 3))]; c.r += d[i * 4]; c.g += d[i * 4 + 1]; c.b += d[i * 4 + 2]; });
+      for (const c of spill) c.multiplyScalar((3 / keys.length) * uniforms.bright.value);
+      return spill;
+    },
     paint(want) {
       look = { ...want, effect: EFFECTS[want.effect] ? want.effect : 'still' };
       o.a.set(want.color);
