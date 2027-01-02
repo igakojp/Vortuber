@@ -42,7 +42,7 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 
 Closing the window leaves VorTuber running in the background, with its icon next to the clock. Your camera and mic stay on if you turned them on. Click the icon to open the window again, or right-click it and pick **Quit**.
 
-VorTuber gets the newest version by itself every time it starts. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. **Setup** shows which version you have. Without internet it opens the version you have.
+VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. **Setup** shows which version you have. Without internet it opens the version you have.
 
 ## Expressions
 
@@ -64,7 +64,7 @@ Windows hides keys and clicks in programs that run as administrator. To show tho
 
 ## Mouse
 
-The avatar also uses a mouse, with every button and the wheel. Its hand rests on the mouse, unless that hand is typing or the camera sees it. It follows your pointer over all your monitors, or only the one you're on, and it keeps moving in games that hold the pointer still.
+The avatar also uses a mouse, with every button and the wheel. Its hand rests on the mouse, unless that hand is typing or the camera sees it. With **The mouse arm** in the **Mouse** tab you can keep that arm off the keyboard, so the other one types every key. It follows your pointer over all your monitors, or only the one you're on, and it keeps moving in games that hold the pointer still.
 
 In the **Mouse** tab you can pick from 12 types, such as ergonomic, honeycomb, vertical, trackball or one with 12 side buttons, and change the size, shape, buttons, colors, lights and mouse pad. You can also turn the mouse off there.
 

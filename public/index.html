@@ -201,11 +201,18 @@
   </section>
 
   <section id="page-mouse" role="tabpanel" aria-labelledby="tab-mouse">
-    <h2>Mouse <button class="reset" data-reset="keyMouse keyMouseArea keyMouseLeft keyMouseLights keyMouseEffect mouseType mouseSize mouseLong mouseWide mouseTall mouseSides mouseBoth mouseTop mouseFront mouseNumbers mouseHoles mouseGrip mouseCable mouseMatch mouseBody mouseMain mouseSide mouseWheel mouseBall mousePad mousePadSize mousePadDesign mousePadColor mousePadColor2 mousePadLight mouseRing mouseWheelLight mouseLogo mouseSideLight mouseColor mouseColor2 mouseSpeed mouseBright">Reset</button></h2>
+    <h2>Mouse <button class="reset" data-reset="keyMouse keyMouseArea keyMouseLeft keyMouseArm keyMouseLights keyMouseEffect mouseType mouseSize mouseLong mouseWide mouseTall mouseSides mouseBoth mouseTop mouseFront mouseNumbers mouseHoles mouseGrip mouseCable mouseMatch mouseBody mouseMain mouseSide mouseWheel mouseBall mousePad mousePadSize mousePadDesign mousePadColor mousePadColor2 mousePadLight mouseRing mouseWheelLight mouseLogo mouseSideLight mouseColor mouseColor2 mouseSpeed mouseBright">Reset</button></h2>
     <p id="mouseOffNote" class="note">The mouse shows together with the keyboard, which is off. <button id="mouseOnHere" class="link">Turn it on</button></p>
     <label class="check"><span>Show a mouse</span><input id="keyMouse" type="checkbox"></label>
     <div id="keyMouseRows">
       <label class="check"><span>Left-handed</span><input id="keyMouseLeft" type="checkbox"></label>
+      <label class="field" for="keyMouseArm">The mouse arm</label>
+      <select id="keyMouseArm">
+        <option value="type">Uses the mouse and types too</option>
+        <option value="camera">Follows the camera or stays on the mouse</option>
+        <option value="mouse">Always stays on the mouse</option>
+      </select>
+      <p id="keyMouseArmNote" class="note">Your other arm types every key. While the camera sees that arm, it follows you and the keys only light up.</p>
       <label class="field" for="keyMouseArea">The mouse pad covers</label>
       <select id="keyMouseArea">
         <option value="all">All my monitors together</option>

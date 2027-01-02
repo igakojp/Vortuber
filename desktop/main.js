@@ -10,6 +10,7 @@ const SOURCE = {
   git: 'https://github.com/igakojp/Vortuber.git',
   api: 'https://api.github.com/repos/igakojp/Vortuber',
   raw: 'https://raw.githubusercontent.com/igakojp/Vortuber',
+  pack: 'https://codeload.github.com/igakojp/Vortuber/tar.gz',
   branch: 'main',
 };
 
@@ -47,10 +48,11 @@ async function open() {
   const built = path.join(process.resourcesPath, 'vortuber'); // the version that came with the .exe
   const bundle = JSON.parse(fs.readFileSync(path.join(built, 'build.json'), 'utf8')); // { commit, id }
 
-  // commit: the version in use. bad: one that didn't start, so it isn't tried again.
+  // commit: the version in use. failed: one that didn't start, which can be bad luck, so it's downloaded once more.
+  // bad: one that didn't start twice, so it isn't tried again.
   let state = {};
   try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* first start */ }
-  if (state.bundle !== bundle.id) state = { bundle: bundle.id, commit: null, bad: null }; // a newer .exe was installed
+  if (state.bundle !== bundle.id) state = { bundle: bundle.id, commit: null, failed: null, bad: null }; // a newer .exe was installed
   const save = () => { fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(state)); };
   const dirOf = (commit) => (commit ? path.join(versions, commit) : built);
   if (state.commit && !fs.existsSync(path.join(dirOf(state.commit), 'desktop', 'app.js'))) state.commit = null;
@@ -70,11 +72,13 @@ async function open() {
   box.say('Starting…');
   try {
     started = await start(state.commit);
+    state.failed = null;
   } catch (err) {
     if (err.code === 'BUSY' || !state.commit) { box.close(); throw err; }
     console.log(`The new version didn't start: ${err.message}`);
-    state.bad = state.commit;
-    state.commit = before === state.bad ? null : before;
+    if (state.failed === state.commit) state.bad = state.commit;
+    state.failed = state.commit;
+    state.commit = before === state.failed ? null : before;
     started = await start(state.commit);
   } finally { box.close(); }
   save();

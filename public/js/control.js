@@ -16,7 +16,7 @@ const defaults = {
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
   keyForm: 'full', keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
   keyLights: true, keyMouseLights: true, keyMouseEffect: 'same',
-  keyMouse: true, keyMouseArea: 'all', keyMouseLeft: false, keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
+  keyMouse: true, keyMouseArea: 'all', keyMouseLeft: false, keyMouseArm: 'type', keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
   mouseType: 'gaming', mouseSize: 1, mouseLong: 1, mouseWide: 1, mouseTall: 1,
   mouseSides: '2', mouseBoth: false, mouseTop: '0', mouseFront: '0', mouseNumbers: false, mouseHoles: false, mouseGrip: false, mouseCable: false,
   mouseMatch: true, mouseBody: '#1d1e20', mouseMain: '#1d1e20', mouseSide: '#2c2e31', mouseWheel: '#19191b', mouseBall: '#b3262b',
@@ -62,7 +62,7 @@ const mouseEffect = () => (S.keyMouseEffect === 'same' ? S.keyEffect : S.keyMous
 const keyboardOf = () => ({
   on: S.keys, size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage,
   effect: S.keyLights ? S.keyEffect : 'off', mouseEffect: S.keyMouseLights ? mouseEffect() : 'off', color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
-  mouse: S.keyMouse, mouseArea: S.keyMouseArea, mouseLeft: S.keyMouseLeft,
+  mouse: S.keyMouse, mouseArea: S.keyMouseArea, mouseLeft: S.keyMouseLeft, mouseArm: S.keyMouseArm,
   mouseBuild: { type: S.mouseType, size: S.mouseSize, long: S.mouseLong, wide: S.mouseWide, tall: S.mouseTall, sides: S.mouseSides, both: S.mouseBoth, top: S.mouseTop, front: S.mouseFront,
     holes: S.mouseHoles, grip: S.mouseGrip, cable: S.mouseCable, pad: S.mousePad, padSize: S.mousePadSize },
   mouseLook: { match: S.mouseMatch, body: S.mouseBody, main: S.mouseMain, side: S.mouseSide, wheel: S.mouseWheel, ball: S.mouseBall, design: S.mousePadDesign, pad: S.mousePadColor, pad2: S.mousePadColor2,
@@ -282,6 +282,7 @@ bindCheck('keyHide', () => { askKeys(); applyKeyboard(); });
 bindCheck('keyMouse', () => { askKeys(); applyKeyboard(); });
 bindCheck('keyMouseLeft', applyKeyboard);
 bindValue('keyMouseArea', applyKeyboard);
+bindValue('keyMouseArm', applyKeyboard);
 
 // ---------- Mouse ----------
 // Ready-made colors: [name, body, main buttons, side buttons, wheel, ball, pad, second color of the pad, its design].
@@ -325,6 +326,7 @@ for (const id of ['mouseBoth', 'mouseNumbers', 'mouseHoles', 'mouseGrip', 'mouse
 let drawn = '';
 function syncMouse() {
   $('keyMouseRows').hidden = !S.keyMouse;
+  $('keyMouseArmNote').hidden = S.keyMouseArm === 'type';
   if (drawn !== S.mouseType) {
     drawn = S.mouseType;
     MOUSE_STYLES.forEach((t, i) => {

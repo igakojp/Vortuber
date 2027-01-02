@@ -500,7 +500,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   const LEAN = 0.5;
   const desk = {
     on: false, size: 1, side: 0, height: 0, turned: false, form: 'full', language: 'us',
-    effect: 'still', color: '#ffffff', color2: '#101828', speed: 1, bright: 1, glow: true, strip: false, mouse: false, mouseLeft: false, mouseArea: 'all', mouseEffect: 'still',
+    effect: 'still', color: '#ffffff', color2: '#101828', speed: 1, bright: 1, glow: true, strip: false, mouse: false, mouseLeft: false, mouseArm: 'type', mouseArea: 'all', mouseEffect: 'still',
     mouseBuild: {}, mouseLook: {}, mouseLight: null, mouseNumbers: false, // see mouse.js
     caseColor: '#28292c', keyColor: '#1d1e20', sideColor: '#1d1e20', enterColor: '#1d1e20',
   };
@@ -519,6 +519,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     holds: false, at: [0.5, 0.5], travel: 0 };
   const REST_AFTER = 1000; // ms without typing before the hand goes back to the mouse
   const mouseHand = () => (desk.turned === desk.mouseLeft ? 0 : 1); // on the screen: 0 is left
+  // mouseArm: 'type' also types, 'camera' follows the camera or else rests on the mouse, 'mouse' never leaves the mouse.
+  const neverTypes = (i) => desk.mouse && desk.mouseArm !== 'type' && i === mouseHand();
+  const neverTracked = (i) => desk.on && desk.mouse && desk.mouseArm === 'mouse' && i === mouseHand();
   const typists = [0, 1].map(() => ({ grip: 'finger', typing: false, seenAt: -1e9, held: [], key: null, at: -1e9, tip: new THREE.Vector3() }));
 
   function setKeyboard(want) {
@@ -589,6 +592,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const now2 = now - pointer.usedAt < 250 || (mouse && mouse.busy);
     if (pointer.on && i === mouseHand() && (now2 || key.hand === 'any') && typists[1 - i].typing) i = 1 - i;
     if (!typists[i].typing && typists[1 - i].typing) i = 1 - i;
+    if (neverTypes(i)) i = 1 - i; // the other hand does it all, also when the camera sees it and it can't reach the key
     if (i === mouseHand()) pointer.on = false;
     const p = typists[i];
     p.held = [...p.held.filter((k) => k !== key), key];
@@ -631,7 +635,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     if (mouse && desk.mouse) {
       // The hand rests on the mouse: once the camera loses it, and a moment after the last key.
       const resting = !typists[mouseHand()].held.length && now - Math.max(typists[0].at, typists[1].at) > REST_AFTER;
-      if (!typists[mouseHand()].typing || resting) pointer.on = true;
+      if (!typists[mouseHand()].typing || resting || neverTypes(mouseHand())) pointer.on = true;
       if (!pointer.on) pointer.holds = false;
       for (const i of [0, 1]) pointer.push[i] *= Math.exp(-dt * 1.6);
       // It only moves once a hand is on it. A hand the camera sees is somewhere else, so then it moves by itself.
@@ -643,7 +647,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const bodyUp = new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(live.pitch, live.yaw, live.roll, 'YXZ'));
     const spots = typists.map((p, i) => {
       const a = target && target.arms && target.arms[i];
-      if (a && a.on && a.seen !== false) p.seenAt = now;
+      if (a && a.on && a.seen !== false && !neverTracked(i)) p.seenAt = now;
       const was = p.typing;
       p.typing = now - p.seenAt > 300;
       if (!p.typing) { p.held = []; p.key = null; return null; }
@@ -665,7 +669,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     if (spots[0] && spots[1]) {
       const over = 0.45 - (spots[1].spot.x - spots[0].spot.x);
       if (over > 0) {
-        const move = spots[0].down === spots[1].down ? (typists[0].at < typists[1].at ? 0 : 1) : spots[0].down ? 1 : 0;
+        const move = neverTypes(0) ? 1 : neverTypes(1) ? 0 : spots[0].down === spots[1].down ? (typists[0].at < typists[1].at ? 0 : 1) : spots[0].down ? 1 : 0;
         spots[move].spot.x += move ? over : -over;
         if (over > 0.05) spots[move].down = false;
       }
@@ -824,7 +828,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     avatar.group.updateMatrixWorld(true);
 
     const shoulders = avatar.sides.map((side) => (bones.torso ? side.shoulderLocal.clone().applyMatrix4(bones.torso.matrixWorld) : side.shoulder.clone()));
-    const goals = handGoals(t && t.arms, shoulders, t && t.crossed);
+    const goals = handGoals(t && t.arms && t.arms.map((a, i) => (neverTracked(i) ? null : a)), shoulders, t && t.crossed);
     const typing = typeKeys(shoulders, dt, now);
     avatar.sides.forEach((side, i) => {
       const a = live.arms[i];
