@@ -59,6 +59,8 @@ Closing the window leaves VorTuber running in the background, with its icon next
 
 VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on or you're recording. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. On a Mac that needs VorTuber to be in **Applications**, and macOS may ask for its permissions again after such an update. Without internet it opens the version you have.
 
+**What's new** in **Setup** shows what changed in each update. You can also read it [here](public/updates.md).
+
 ## Expressions
 
 In **Faces**, click **Add an expression** and pick a Vortex face. Click **Set a shortcut** and press the keys you want.

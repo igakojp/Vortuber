@@ -126,6 +126,10 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 #groupWarning ul { margin: 14px 0; padding-left: 20px; }
 #groupWarning li { margin: 7px 0; }
 #groupWarning .row { justify-content: flex-end; }
+#updateNow:not([hidden]) + #newsOpen, #updateCheck:not([hidden]) ~ #newsOpen { margin-top: 8px; }
+#newsList ul { margin: 0; padding: 0; list-style: none; }
+#newsList li { position: relative; padding: 4px 0 4px 64px; }
+#newsList li b { position: absolute; left: 0; font-weight: 400; color: var(--muted); }
 dialog .faces { grid-template-columns: repeat(5, 1fr); margin-top: 12px; }
 
 /* ---- Preview ---- */

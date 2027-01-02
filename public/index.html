@@ -62,6 +62,7 @@
     <p id="versionMsg" class="note"></p>
     <button id="updateCheck" class="wide">Check for updates</button>
     <button id="updateNow" class="wide" hidden>Restart and update</button>
+    <button id="newsOpen" class="wide">What's new</button>
 
     <h3>Support VorTuber</h3>
     <p class="note">VorTuber is free. If you like it, you can leave a tip. It's optional and doesn't unlock anything.</p>
@@ -484,6 +485,11 @@
   <button id="pickerSame">Same as not talking</button>
   <p id="pickerMsg" class="note bad"></p>
   <div id="pickerFaces" class="faces"></div>
+</dialog>
+
+<dialog id="news" aria-labelledby="newsTitle">
+  <h2><span id="newsTitle">What's new</span><button id="newsClose" class="reset">Close</button></h2>
+  <div id="newsList"></div>
 </dialog>
 
 <script type="module" src="js/control.js"></script>

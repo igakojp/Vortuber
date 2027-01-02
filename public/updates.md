@@ -1,0 +1,38 @@
+# What's new
+
+## 2 January 2027
+
+- New: VorTuber for Mac
+- New: VR on a Mac, through the browser of your headset
+- New: VR through SteamVR, with full body tracking
+- New: Groups of up to 6 friends, who show up next to your avatar
+- New: The owner of a group can lock it, so nobody new can join
+- New: Record your avatar in up to 4K with a transparent background
+- New: Pick the resolution for OBS
+- New: Sit down on a gaming chair or a stool
+- New: Glitch, which makes your avatar bug out
+- New: Track arms, to only follow your head when it's off
+- New: The arm on the mouse can stay there while the other hand types
+- New: Move your avatar left and right
+- New: This list of updates
+- Better: Changes to your Vortex avatar show up within a minute
+- Better: The app itself updates too, so you don't download it again
+- Fixed: Arms that spin or point the wrong way
+- Fixed: Dragging your avatar didn't always move it in OBS
+
+## 1 January 2027
+
+- New: VorTuber is an app that updates itself and runs next to the clock
+- New: Expressions with your own shortcuts
+- New: A mouse that moves and clicks with yours, in 12 types
+- New: More lighting for the keyboard and mouse
+- New: Save your settings to a file
+- Better: The mic connects again by itself
+- Better: The page in OBS updates by itself
+- Better: Nicer keyboard, mice and movement
+
+## 31 December 2026
+
+- New: Your Vortex avatar follows your webcam, with no background in OBS
+- New: The face changes when you talk
+- New: The avatar types on a keyboard when you do

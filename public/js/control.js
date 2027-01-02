@@ -495,6 +495,29 @@ window.showUpdate = ({ state, version, app }) => {
 for (const id of ['updateNow', 'updateHere']) $(id).onclick = () => window.open('vortuber:update');
 $('updateCheck').onclick = () => window.open('vortuber:check');
 
+// What's new comes from updates.md: "## " starts a day, "- " is one change.
+$('newsClose').onclick = () => $('news').close();
+$('newsOpen').onclick = async () => {
+  const add = (to, tag, text = '') => { const e = document.createElement(tag); e.textContent = text; to.append(e); return e; };
+  const box = $('newsList');
+  box.replaceChildren();
+  try {
+    const r = await fetch('/updates.md', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    let list;
+    for (const line of (await r.text()).split(/\r?\n/)) {
+      if (line.startsWith('## ')) { add(box, 'h3', line.slice(3)); list = add(box, 'ul'); }
+      else if (line.startsWith('- ') && list) {
+        const [, kind, text] = line.match(/^- (?:(\w+): )?(.*)$/);
+        const item = add(list, 'li');
+        if (kind) add(item, 'b', kind);
+        item.append(text);
+      }
+    }
+  } catch { box.replaceChildren(); add(box, 'p', "The list couldn't be loaded."); }
+  if (!$('news').open) $('news').showModal();
+};
+
 function syncMirror() { document.querySelector('.cam').classList.toggle('mirrored', S.mirror); }
 syncMirror();
 
