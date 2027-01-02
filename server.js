@@ -399,7 +399,7 @@ function dropUser(socket) {
 
 // ---------- VR: only read while a control page has it turned on. It goes to that page, not to OBS ----------
 const vrUsers = new Set();
-const vrNames = new Map(); // device number -> { kind, hand, used, type }
+const vrNames = new Map(); // device number -> { kind, hand, used, type, serial, battery }
 let vrReader = null;
 let vrStatus = { state: 'off' };
 let vrAgain = null;
@@ -413,13 +413,13 @@ function setVrStatus(state, message) {
 function readVr(line) {
   const [kind, ...v] = line.split(' ');
   if (kind === 's') return setVrStatus(v[0]);
-  if (kind === 'n') { vrNames.set(Number(v[0]), { kind: Number(v[1]), hand: Number(v[2]), used: v[3] === '1', type: v[4] || '-' }); return; }
+  if (kind === 'n') { vrNames.set(Number(v[0]), { kind: Number(v[1]), hand: Number(v[2]), used: v[3] === '1', type: v[4] || '-', serial: v[5] && v[5] !== '-' ? v[5] : '', battery: Number(v[6] ?? -1) }); return; }
   const n = v.map(Number);
-  if (kind !== 'f' || n.length % 8 || !n.every(Number.isFinite)) return;
+  if (kind !== 'f' || n.length % 9 || !n.every(Number.isFinite)) return;
   const devices = [];
-  for (let i = 0; i < n.length; i += 8) {
+  for (let i = 0; i < n.length; i += 9) {
     const name = vrNames.get(n[i]);
-    if (name) devices.push({ id: n[i], ...name, p: n.slice(i + 1, i + 4).map((x) => x / 1000), q: n.slice(i + 4, i + 8).map((x) => x / 10000) });
+    if (name) devices.push({ id: n[i], ...name, ok: n[i + 1] === 1, p: n.slice(i + 2, i + 5).map((x) => x / 1000), q: n.slice(i + 5, i + 9).map((x) => x / 10000) });
   }
   tellVr({ type: 'vrplace', devices });
 }
@@ -513,14 +513,20 @@ function ownAddress() {
   return (all.find((n) => /^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(n.address)) || all[0])?.address || '';
 }
 
+// Some headsets also work out where the rest of the body is. Those places count as trackers.
+const BODY_PARTS = ['waist', 'chest', 'left_elbow', 'right_elbow', 'left_knee', 'right_knee', 'left_foot', 'right_foot'];
+
 // What the page sends, or null when it isn't right.
 function headsetPlaces(text) {
   let list;
   try { list = JSON.parse(text).devices; } catch { return null; }
   const numbers = (v, n, most) => Array.isArray(v) && v.length === n && v.every((x) => Number.isFinite(x) && Math.abs(x) <= most);
-  if (!Array.isArray(list) || list.length > 3) return null;
-  return list.filter((d) => d && (d.kind === 1 || (d.kind === 2 && (d.hand === 1 || d.hand === 2))) && numbers(d.p, 3, 100) && numbers(d.q, 4, 1.1))
-    .map((d) => ({ id: d.kind === 1 ? 0 : d.hand, kind: d.kind, hand: d.kind === 1 ? 0 : d.hand, used: d.used === true, type: 'browser', p: d.p, q: d.q }));
+  if (!Array.isArray(list) || list.length > 3 + BODY_PARTS.length) return null;
+  return list.filter((d) => d && (d.kind === 1 || (d.kind === 2 && (d.hand === 1 || d.hand === 2)) || (d.kind === 3 && BODY_PARTS.includes(d.part))) && numbers(d.p, 3, 100) && numbers(d.q, 4, 1.1))
+    .map((d) => ({
+      id: d.kind === 1 ? 0 : d.kind === 2 ? d.hand : 3 + BODY_PARTS.indexOf(d.part), kind: d.kind, hand: d.kind === 2 ? d.hand : 0, used: d.used === true, ok: d.ok !== false,
+      type: d.kind === 3 ? `vive_tracker_${d.part}` : 'browser', serial: d.kind === 3 ? `headset-${d.part}` : '', battery: -1, p: d.p, q: d.q,
+    }));
 }
 
 async function startHeadset() {

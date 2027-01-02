@@ -126,6 +126,7 @@ const FORMS = {
   75: { width: 330, back: 17, palm: false, buttons: [], lamps: [] },
   60: { width: 311, back: 41, palm: false, buttons: [], lamps: [] },
   9: { width: 3 * U + 23, back: 77, palm: false, buttons: [], lamps: [] },
+  2: { width: 3 * U + 13, back: PLATE - 1.5 * U - 13, palm: false, buttons: [], lamps: [], corner: 6, high: 17 },
   // The two for rhythm games, measured from photos. Their caps are blank and stand high on see-through switches.
   7: { width: 6 * U + 4.6, back: 94.5, palm: false, buttons: [], lamps: [], corner: 3, high: 16.5, knobs: [{ x: 0.742 * (6 * U + 4.6), y: -9, z: PLATE, r: 1.5, long: 4 }] },
   4: { width: 4.75 * U + 15, back: 134, palm: false, buttons: [], lamps: [], corner: 5, high: 17, cable: 3 + 2.375 * U,
@@ -141,6 +142,7 @@ export const PADS = {
     usual: ['1f', '20', '21', '24', '25', '26', '39'], rest: [1, 4], blank: true,
     place: (i) => (i < 6 ? { row: { ...HIGH, z: 107.1 }, x: 2.3 + (i + 0.5) * U, hand: i < 3 ? 'left' : 'right' } : { row: { ...HIGH, z: 147.1 }, x: 2.3 + 3 * U, wide: 6, hand: 'any' }),
   },
+  2: { usual: ['2c', '2d'], rest: [0, 1], place: (i) => ({ row: { ...HIGH, z: PLATE - 6.5 - 0.75 * U, slope: 0, taper: 0.9 }, x: 6.5 + (0.75 + i * 1.5) * U, wide: 1.5, tall: 1.5, big: 2.3, hand: 'any' }) },
   4: { usual: ['20', '21', '24', '25'], rest: [0, 3], blank: true, place: (i) => ({ row: { ...HIGH, z: 145.5, h: 15.5, taper: 1 }, x: 3 + [0.5, 1.5, 3.25, 4.25][i] * U, hand: i < 2 ? 'left' : 'right' }) },
 };
 const MORE_KEYS = { 76: 'F24', e010: 'PREV', e019: 'NEXT', e020: 'MUTE', e022: 'PLAY', e024: 'STOP', e02e: 'VOL|-', e030: 'VOL|+' };
@@ -318,7 +320,7 @@ function addKey(shape, key, light) {
   const mz = (top[1] + top[3]) / 2;
   const bar = key.blank ? wide > 4 : key.code === '39';
   // The tall Enter: a quarter key narrower in its lower row.
-  const cut = tall > 1 && wide > 1 ? (side, front) => [x - hx + 0.25 * U + side, z - front] : () => undefined;
+  const cut = tall > 1 && wide > 1 && !key.big ? (side, front) => [x - hx + 0.25 * U + side, z - front] : () => undefined;
   // The tops are hollow from side to side, like the bottom of a finger. The space bar bulges instead.
   const y = (px, pz) => {
     const a = Math.min(1, Math.abs(px - mx) / ((top[2] - top[0]) / 2));
@@ -450,7 +452,7 @@ function writeLegend(c, key) {
   if (legend === '<space>') return c.fillRect(x - 3.5, z - 0.4, 7, 0.8);
   if (legend in TURN) return word(legend, x, z, 4.6);
   const lines = legend.startsWith('||') ? ['|', legend.slice(2)] : legend.length > 2 ? legend.split('|') : [legend];
-  if (lines.length === 1) return word(lines[0], x, z - 0.4, lines[0].length === 1 ? 5.6 : lines[0].length < 4 ? 4 : 2.9);
+  if (lines.length === 1) return word(lines[0], x, z - 0.4, (lines[0].length === 1 ? 5.6 : lines[0].length < 4 ? 4 : 2.9) * (key.big || 1));
   if (lines[0].length > 1) { word(lines[0], x, z - 1.7, 2.7); word(lines[1], x, z + 1.5, 2.7); return; }
   const small = lines[1].length > 1; // number pad: a number with a word or an arrow under it
   word(lines[0], x, z - (small ? 1.6 : 2.6), small ? 4.6 : 4);
@@ -625,7 +627,7 @@ function glowMesh(keys, uniforms, { width, back }) {
   const reach = 9;
   keys.forEach((k, i) => {
     const hx = k.blank ? 5 : (k.wide * U) / 2 - 1, hz = k.blank ? 5 : (k.tall * U) / 2 - 1;
-    const within = (v, from, to) => (k.blank ? Math.min(to - 0.8, Math.max(from + 0.8, v)) : v);
+    const within = (v, from, to) => (k.blank || k.big ? Math.min(to - 0.8, Math.max(from + 0.8, v)) : v);
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const dx = within(k.x + sx * (hx + reach), 0, width) - k.x, dz = within(k.z + sz * (hz + reach), back, PLATE) - k.z;
       pos.push(k.x + dx, 0.3, k.z + dz); from.push(dx, dz); half.push(hx, hz); light.push(i);
@@ -640,7 +642,8 @@ function glowMesh(keys, uniforms, { width, back }) {
   g.setAttribute('light', new THREE.Float32BufferAttribute(light, 1));
   g.setIndex(index);
   return new THREE.Mesh(g, new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    // It only adds light. What is see-through stays see-through, or a corner that sticks out would be black in OBS.
+    uniforms, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     vertexShader: `attribute float light; attribute vec2 from; attribute vec2 halfSize;
       uniform sampler2D lights; varying vec3 vLight; varying vec2 vFrom; varying vec2 vHalf;
       void main() { vLight = texelFetch(lights, ivec2(int(light + 0.5), 0), 0).rgb; vFrom = from; vHalf = halfSize;
@@ -813,7 +816,8 @@ export function createKeyboard({ form = 'full', language = 'us', pad, reflection
   });
   const solid = [caps, body, cable, sleeve, glow, strip, ...knobs, ...(housings ? [housings] : [])];
   const group = new THREE.Group();
-  const shadows = [0, 1].map(() => shadowMesh(parts.width / 2, half));
+  const less = parts.high ? 6 : 0; // it lies above the case there, so near the edge it would hang in the air
+  const shadows = [0, 1].map(() => shadowMesh(parts.width / 2 - less, half - less));
   group.add(...shadows);
   for (const m of solid) { m.position.set(-parts.width / 2, 0, -midZ); m.frustumCulled = false; group.add(m); }
   for (const m of [caps, body, cable, sleeve, ...knobs]) m.castShadow = m.receiveShadow = true;
@@ -825,6 +829,7 @@ export function createKeyboard({ form = 'full', language = 'us', pad, reflection
     aside: small ? 0 : parts.width / 2 - LEFT - 7 * U, // from the middle of the letters to the middle of the keyboard
     halfWidth: parts.width / 2,
     small: !!small,
+    keys,
     rest: small ? small.rest.map((i) => keys[i]) : ['20', '25'].map((code) => byCode.get(code)), // where the hands wait: D and K
     // The key to press for a code. Every code gets one: a key this keyboard doesn't have uses the closest one.
     // The small ones only have their own. hidden: any of them will do.

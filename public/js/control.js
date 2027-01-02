@@ -4,7 +4,7 @@ import { drawKeyboard, keyName, EFFECT_USES, PADS } from './keyboard.js';
 import { scanOf } from './shortcut.js';
 import { drawMouse, mouseParts, MOUSE_TYPES } from './mouse.js';
 import { createTracker, SKELETON, HAND_LINES } from './tracker.js';
-import { createVr } from './vr.js';
+import { createVr, SPOT_NAMES } from './vr.js';
 import { startRecording } from './recorder.js';
 import { createLink } from './link.js';
 import { startVoice } from './voice.js';
@@ -19,10 +19,10 @@ const defaults = {
   framing: 'full', zoom: 1, lift: 0, across: 0,
   sitting: false, sitKeys: null, chair: 'gaming', chairColor: '#7c4dd6',
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
-  keyForm: 'full', keyPad: PADS[9].usual, keyPad7: PADS[7].usual, keyPad4: PADS[4].usual, keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
+  keyForm: 'full', keyPad: PADS[9].usual, keyPad7: PADS[7].usual, keyPad4: PADS[4].usual, keyPad2: PADS[2].usual, keyCounter: false, keyHype: false, gameMode: '', gameBack: null, keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
   keyLights: true, keyMouseLights: true, keyMouseEffect: 'same',
   keyMouse: true, keyMouseArea: 'all', keyMouseLeft: false, keyMouseArm: 'type', keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
-  vr: false, vrTurn: false,
+  vr: false, vrTurn: false, vrSteps: true, vrTpose: true, vrRoles: {},
   mouseType: 'gaming', mouseSize: 1, mouseLong: 1, mouseWide: 1, mouseTall: 1,
   mouseSides: '2', mouseBoth: false, mouseTop: '0', mouseFront: '0', mouseNumbers: false, mouseHoles: false, mouseGrip: false, mouseCable: false,
   mouseMatch: true, mouseBody: '#1d1e20', mouseMain: '#1d1e20', mouseSide: '#2c2e31', mouseWheel: '#19191b', mouseBall: '#b3262b',
@@ -94,9 +94,9 @@ let vrLive = false;
 let vrMet = false; // you wore the headset since VR started
 let keysAway = false; // VR turned the keyboard off
 const keysShown = () => S.keys && !keysAway;
-const padId = () => ({ 7: 'keyPad7', 4: 'keyPad4' }[S.keyForm] || 'keyPad'); // where the keys of a small one are kept
+const padId = () => ({ 7: 'keyPad7', 4: 'keyPad4', 2: 'keyPad2' }[S.keyForm] || 'keyPad'); // where the keys of a small one are kept
 const keyboardOf = () => ({
-  on: keysShown(), size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage, pad: S[padId()], hidden: S.keyHide,
+  on: keysShown(), size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage, pad: S[padId()], hidden: S.keyHide, counter: S.keyCounter, hype: S.keyHype,
   effect: S.keyLights ? S.keyEffect : 'off', mouseEffect: S.keyMouseLights ? mouseEffect() : 'off', color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
   mouse: S.keyMouse, mouseArea: S.keyMouseArea, mouseLeft: S.keyMouseLeft, mouseArm: S.keyMouseArm,
   mouseBuild: { type: S.mouseType, size: S.mouseSize, long: S.mouseLong, wide: S.mouseWide, tall: S.mouseTall, sides: S.mouseSides, both: S.mouseBoth, top: S.mouseTop, front: S.mouseFront,
@@ -192,7 +192,7 @@ $('userQuery').addEventListener('keydown', async (e) => {
 });
 
 // ---------- Tabs ----------
-const TABS = ['setup', 'voice', 'faces', 'move', 'keys', 'mouse', 'friend', 'view'];
+const TABS = ['setup', 'voice', 'faces', 'move', 'vr', 'keys', 'mouse', 'friend', 'view'];
 function showTab(name) {
   S.tab = TABS.includes(name) ? name : 'setup';
   save();
@@ -352,7 +352,7 @@ function pickPad(i) {
   askKeys();
   refresh.keyPad();
 }
-refresh.keyPad = refresh.keyPad7 = refresh.keyPad4 = () => {
+refresh.keyPad = refresh.keyPad7 = refresh.keyPad4 = refresh.keyPad2 = () => {
   const box = $('keyPad'), pad = PADS[S.keyForm];
   $('padBox').hidden = !pad;
   if (!pad) return;
@@ -367,7 +367,7 @@ refresh.keyPad = refresh.keyPad7 = refresh.keyPad4 = () => {
   }
   [...box.children].forEach((b, i) => { b.textContent = i === padAt ? (pad.usual.length === 7 && i < 6 ? '…' : 'Press…') : keyName(S[padId()][i], S.keyLanguage); b.classList.toggle('waiting', i === padAt); });
 };
-apply.keyPad = apply.keyPad7 = apply.keyPad4 = applyKeyboard;
+apply.keyPad = apply.keyPad7 = apply.keyPad4 = apply.keyPad2 = applyKeyboard;
 window.addEventListener('keydown', (e) => {
   if (padAt < 0) return;
   e.preventDefault();
@@ -390,7 +390,7 @@ bindRange('keySpeed', pct, applyKeyboard);
 bindRange('keyBright', pct, applyKeyboard);
 $('keyMouseEffect').append(...[...$('keyEffect').children].map((group) => group.cloneNode(true)));
 for (const id of ['keyLanguage', 'keyMouseEffect', 'keyEffect', 'keyColor', 'keyColor2', 'keyCase', 'keyCaps', 'keySides', 'keyEnter']) bindValue(id, applyKeyboard);
-for (const id of ['keyLights', 'keyMouseLights', 'keyGlow', 'keyStrip', 'keyTurned']) bindCheck(id, applyKeyboard);
+for (const id of ['keyLights', 'keyMouseLights', 'keyGlow', 'keyStrip', 'keyTurned', 'keyCounter', 'keyHype']) bindCheck(id, applyKeyboard);
 bindChoice('keyForm', applyKeyboard);
 bindCheck('keyHide', () => { askKeys(); applyKeyboard(); });
 bindCheck('keyMouse', () => { askKeys(); applyKeyboard(); });
@@ -438,7 +438,11 @@ for (const id of ['mouseSize', 'mouseLong', 'mouseWide', 'mouseTall', 'mousePadS
 for (const id of ['mouseSides', 'mouseTop', 'mouseFront', 'mousePad', 'mousePadDesign', 'mouseBody', 'mouseMain', 'mouseSide', 'mouseWheel', 'mouseBall', 'mousePadColor', 'mousePadColor2', 'mouseColor', 'mouseColor2']) bindValue(id, applyKeyboard);
 for (const id of ['mouseBoth', 'mouseNumbers', 'mouseHoles', 'mouseGrip', 'mouseCable', 'mouseMatch', 'mousePadLight', 'mouseRing', 'mouseWheelLight', 'mouseLogo', 'mouseSideLight']) bindCheck(id, applyKeyboard);
 let drawn = '';
+const TABLET_WORDS = { mouseBody: ['Body', 'Tablet'], mouseMain: ['Main buttons', 'Pen'], mouseSide: ['Other buttons', 'Buttons'], mousePadColor: ['Color', 'Drawing area'], mousePadColor2: ['Second color', 'Print'] };
 function syncMouse() {
+  const tablet = S.mouseType === 'tablet';
+  for (const box of document.querySelectorAll('.realMouse')) box.hidden = tablet;
+  for (const id in TABLET_WORDS) $(id).parentElement.lastChild.textContent = TABLET_WORDS[id][tablet ? 1 : 0];
   $('keyMouseRows').hidden = !S.keyMouse;
   $('keyMouseArmNote').hidden = S.keyMouseArm === 'type';
   if (drawn !== S.mouseType) {
@@ -457,8 +461,8 @@ function syncMouse() {
   $('mouseNumbersNote').textContent = S.keyHide ? "This doesn't work while your keys are hidden." : 'For mice whose side buttons type 1, 2, 3 and so on. The number keys on your keyboard then press them too.';
   $('mouseColors').hidden = $('mousePadColors').hidden = S.mouseMatch;
   $('mouseBallRow').hidden = !isBall(S.mouseType);
-  $('mousePadRows').hidden = S.mousePad === 'none';
-  $('mousePadColor2Row').hidden = S.mousePadDesign === 'plain';
+  $('mousePadRows').hidden = S.mousePad === 'none' && !tablet;
+  $('mousePadColor2Row').hidden = S.mousePadDesign === 'plain' && !tablet;
   const own = S.keyMouseEffect !== 'same', uses = own ? EFFECT_USES[S.keyMouseEffect] || '' : '';
   $('mouseLightRows').hidden = !S.keyMouseLights;
   $('mouseColorRow').hidden = !uses.includes('a');
@@ -478,6 +482,34 @@ function syncEffect() {
   $('keyColorRow').hidden = !uses.includes('a');
   $('keyColor2Row').hidden = !uses.includes('b');
   $('keySpeedRow').hidden = !uses.includes('s');
+}
+
+// ---------- Rhythm games: everything at once, and everything back when you turn it off ----------
+const pink = '#ff66ab';
+const GAMES = {
+  osu: {
+    keyForm: '2', keyMouse: true, mouseType: 'tablet', mouseSize: 1, keyMouseArea: 'one', keyEffect: 'press', keyColor: pink, keyColor2: '#35122a', keyStrip: true, keyCase: '#17141b', keyCaps: '#2a2430', keySides: '#2a2430', keyEnter: '#2a2430',
+    mouseMatch: false, mouseBody: '#1b1820', mouseMain: pink, mouseSide: '#39313f', mousePadColor: '#121016', mousePadColor2: pink,
+  },
+  mania4: { keyForm: '4', keyMouse: false, keyEffect: 'confetti', keyColor: '#ffffff', keyColor2: '#1a1030', keyStrip: true, keyCase: '#17141b', keyCaps: '#2a2430', keySides: '#2a2430', keyEnter: '#2a2430' },
+  mania7: { keyForm: '7', keyMouse: false, keyEffect: 'rainbow', keyColor: '#ffffff', keyColor2: '#101828', keyStrip: false, keyCase: '#1b1c1f', keyCaps: '#f4f4f4', keySides: '#f4f4f4', keyEnter: '#f4f4f4' },
+};
+for (const game of Object.values(GAMES)) Object.assign(game, { keyCounter: true, keyHype: true, keyLights: true, keyGlow: true, keySpeed: 1, keyBright: 1, keyMouseLights: true, keyMouseEffect: 'same' });
+// Picking a mouse also changes its buttons, so those have to come back too.
+const GAME_CHANGES = [...new Set([...Object.values(GAMES).flatMap((game) => Object.keys(game)), 'mouseSides', 'mouseBoth', 'mouseTop', 'mouseFront', 'mouseHoles', 'mouseGrip', 'mouseCable', 'mouseSideLight', 'mousePad'])];
+refresh.gameBack = () => {};
+apply.gameBack = applyKeyboard;
+bindChoice('gameMode', applyKeyboard);
+for (const b of $('gameMode').children) {
+  b.onclick = () => {
+    const mode = b.value;
+    if (mode === S.gameMode) return;
+    const back = (S.gameMode && S.gameBack) || Object.fromEntries(GAME_CHANGES.map((id) => [id, S[id]]));
+    const values = { ...back, ...GAMES[mode], gameMode: mode, gameBack: mode ? back : null };
+    change(values);
+    change(values); // the mouse type put its own buttons on in between
+    if (mode && !keysShown()) $('keyToggle').click();
+  };
 }
 
 for (const b of document.querySelectorAll('[data-reset]')) {
@@ -842,7 +874,6 @@ $('camToggle').onclick = () => { if ($('camToggle').getAttribute('aria-pressed')
 // ---------- VR: the headset, controllers and trackers move the avatar instead of the camera ----------
 const vr = createVr();
 let vrAt = 0; // when the last places came in
-let vrSentAt = 0;
 let vrState = 'off';
 const VR_STATES = { starting: 'Starting…', none: 'No SteamVR', waiting: 'Waiting', page: 'Waiting', headset: 'No headset', error: 'Problem' };
 let vrAddress = ''; // on a Mac and on Linux: what to open in the headset
@@ -873,6 +904,7 @@ function showVrState() {
   $('vrToggle').classList.toggle('live', vrLive);
   $('vrState').textContent = vrState === 'on' ? (vrLive ? 'On' : 'Headset is off') : VR_STATES[vrState] || 'Off';
   $('vrSeen').textContent = vrState !== 'on' ? 'VR is off. Turn it on under the avatar.' : vrLive ? `${vr.seen()}.` : 'Put your headset on.';
+  showDevices();
   if (S.vr && vrState !== 'on') $('vrSeen').textContent = VR_NOTES[vrState] || VR_STATES[vrState] || '';
   showCamBox();
 }
@@ -886,36 +918,147 @@ function setVrLive(on) {
   }
   showVrState();
 }
-function pushVr() { Object.assign(vr.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, arms: S.trackArms && !keysShown(), follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, turn: S.vrTurn }); }
+function pushVr() { Object.assign(vr.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, arms: S.trackArms && !keysShown(), follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, turn: S.vrTurn, steps: S.vrSteps, roles: S.vrRoles }); }
 function moveVr(devices) {
   if (!S.vr) return;
   const now = performance.now();
   const pose = vr.solve(devices, now);
   vrAt = now;
+  watchDevices(devices, now);
   setVrLive(!!pose);
+  watchTpose();
   if (!pose) return;
   stage.setPose(pose);
-  if (now - vrSentAt < 14) return;
-  vrSentAt = now;
   link.send({ type: 'pose', pose });
 }
 // Shows what is in use, and lets go when nothing comes in any more.
 setInterval(() => { if (vrLive && performance.now() - vrAt > 1500) setVrLive(false); if (S.vr) showVrState(); }, 1000);
 $('vrToggle').onclick = () => { S.vr = !S.vr; save(); pushVr(); showVr(S.vr ? 'starting' : 'off'); askVr(); };
-bindCheck('vrTurn', pushVr);
+for (const id of ['vrTurn', 'vrSteps', 'vrTpose']) bindCheck(id, pushVr);
+
+// ---- Everything that is connected, with its battery and what it is worn on ----
+let vrDevices = [];
+let vrListAt = 0;
+const moved = new Map(); // device number -> where it was, and when it last moved by itself
+const batteryOf = (d) => (d.battery < 0 ? '' : `, ${d.battery}% battery`);
+const STATE_WORDS = { ok: 'Tracked', lost: 'Out of sight', idle: 'Put down' };
+function watchDevices(devices, now) {
+  vrDevices = devices;
+  // The one you wave around goes faster than the rest.
+  const speeds = devices.map((d) => {
+    const m = moved.get(d.id) || { p: d.p, t: now, at: -1e9 };
+    if (now - m.t >= 100) { m.speed = Math.hypot(...d.p.map((v, i) => v - m.p[i])) / ((now - m.t) / 1000); m.p = d.p; m.t = now; }
+    moved.set(d.id, m);
+    return [m.speed || 0, m, d];
+  }).filter(([, , d]) => d.ok !== false).sort((a, b) => b[0] - a[0]);
+  if (speeds[0]?.[0] > 0.4 && speeds[0][0] > 1.6 * (speeds[1]?.[0] || 0)) speeds[0][1].at = now;
+  if (S.tab !== 'vr' || now - vrListAt < 150) return;
+  vrListAt = now;
+  showDevices();
+}
+function deviceRow(d) {
+  const row = document.createElement('li');
+  row.className = 'person';
+  const text = document.createElement('div');
+  text.append(document.createElement('b'), document.createElement('span'));
+  row.append(text);
+  if (d.kind === 3 && d.serial) {
+    const pick = document.createElement('select');
+    pick.setAttribute('aria-label', 'What this tracker is on');
+    pick.append(new Option('Automatic', ''), ...Object.entries(SPOT_NAMES).map(([id, name]) => new Option(name[0].toUpperCase() + name.slice(1), id)), new Option('Not used', 'none'));
+    pick.onchange = () => {
+      const roles = { ...S.vrRoles };
+      delete roles[d.serial];
+      for (const other in roles) if (roles[other] === pick.value && pick.value !== 'none') delete roles[other]; // one tracker for each place
+      if (pick.value) roles[d.serial] = pick.value;
+      change({ vrRoles: roles });
+    };
+    row.append(pick);
+  }
+  return row;
+}
+function showDevices() {
+  const box = $('vrRoles'), list = S.vr && vrState === 'on' ? vr.list(vrDevices).sort((a, b) => a.kind - b.kind || a.hand - b.hand || a.id - b.id) : [];
+  box.hidden = !list.length;
+  $('vrRolesNote').hidden = !list.some((d) => d.kind === 3);
+  const which = list.map((d) => `${d.id}:${d.kind}:${d.serial}`).join(' ');
+  if (box.dataset.which !== which) { box.dataset.which = which; box.replaceChildren(...list.map(deviceRow)); }
+  const now = performance.now();
+  list.forEach((d, i) => {
+    const row = box.children[i], [name, state] = row.firstChild.children, pick = row.querySelector('select');
+    const spot = SPOT_NAMES[d.spot];
+    const title = d.kind === 1 ? 'Headset' : d.kind === 2 ? `${['', 'Left ', 'Right '][d.hand] || ''}controller` : spot ? `Tracker on your ${spot}` : 'Tracker';
+    const note = (S.vrRoles[d.serial] === 'none' ? 'Not used' : d.kind === 3 && !spot && d.state === 'ok' ? 'Stand up straight for a moment' : STATE_WORDS[d.state]) + batteryOf(d);
+    const shown = title[0].toUpperCase() + title.slice(1);
+    if (name.textContent !== shown) name.textContent = shown;
+    if (state.textContent !== note) state.textContent = note;
+    row.classList.toggle('bad', d.state === 'lost' || (d.battery >= 0 && d.battery <= 15));
+    row.classList.toggle('moving', now - (moved.get(d.id)?.at ?? -1e9) < 500);
+    if (pick && document.activeElement !== pick) pick.value = S.vrRoles[d.serial] || '';
+  });
+}
+refresh.vrRoles = () => { if (!S.vrRoles || typeof S.vrRoles !== 'object') S.vrRoles = {}; showDevices(); };
+apply.vrRoles = () => { pushVr(); vr.relearn(); };
+$('tab-vr').addEventListener('click', showDevices);
+
+// ---- Sounds, as you can't see this page with a headset on ----
+let beeper = null;
+function beep(...notes) {
+  try {
+    beeper ||= new AudioContext();
+    beeper.resume();
+    notes.forEach((hz, i) => {
+      const at = beeper.currentTime + 0.02 + i * 0.11, tone = beeper.createOscillator(), loud = beeper.createGain();
+      tone.frequency.value = hz;
+      loud.gain.setValueAtTime(0, at);
+      loud.gain.linearRampToValueAtTime(0.16, at + 0.01);
+      loud.gain.exponentialRampToValueAtTime(0.001, at + 0.22);
+      tone.connect(loud).connect(beeper.destination);
+      tone.start(at);
+      tone.stop(at + 0.25);
+    });
+  } catch { /* no speakers */ }
+}
+
+// ---- A T-pose, held for 3 seconds, calibrates too ----
+let tposeTold = 0;
+async function watchTpose() {
+  const held = S.vrTpose && !calibrating ? vr.tpose() : 0;
+  const box = $('count');
+  const told = Math.min(3, Math.floor(held / 1000));
+  if (told === tposeTold) return;
+  const before = tposeTold;
+  tposeTold = told;
+  if (!told) { if (!calibrating && before) box.hidden = true; return; }
+  box.hidden = false;
+  if (told < 3) { box.textContent = 'Hold the T-pose…'; return beep(520); }
+  if (!vr.useTpose()) return;
+  calibrating = true;
+  tposeTold = 0;
+  showCamBox();
+  box.textContent = 'Done!';
+  beep(660, 880, 1320);
+  await new Promise((r) => setTimeout(r, 1500));
+  box.hidden = true;
+  calibrating = false;
+  showCamBox();
+}
 async function calibrateVr() {
   const box = $('count');
   calibrating = true;
   showCamBox();
   box.hidden = false;
-  for (const n of [5, 4, 3, 2, 1]) { box.textContent = `Stand up straight and look ahead, arms down… ${n}`; await new Promise((r) => setTimeout(r, 1000)); }
-  box.textContent = vrLive && vr.calibrate() ? 'Done!' : "Can't find your headset. Put it on and try again.";
+  for (const n of [5, 4, 3, 2, 1]) { box.textContent = `Stand up straight and look ahead, arms down… ${n}`; beep(520); await new Promise((r) => setTimeout(r, 1000)); }
+  const worked = vrLive && vr.calibrate();
+  box.textContent = worked ? 'Done!' : "Can't find your headset. Put it on and try again.";
+  beep(...(worked ? [660, 880, 1320] : [300, 220]));
   await new Promise((r) => setTimeout(r, 1500));
   box.hidden = true;
   calibrating = false;
   showCamBox();
 }
 $('vrCalibrate').onclick = calibrateVr;
+refresh.vrRoles();
 pushVr();
 showVr(S.vr ? 'starting' : 'off');
 

@@ -14,7 +14,7 @@ const effect = one('still', 'off', ...Object.keys(EFFECT_USES));
 const COUNTS = ['0', '1', '2', '3', '4', '6', '9', '12'];
 const keyboard = all({
   on: yes, size: number(0.6, 1.4, 1), side: number(-3, 3, 0), height: number(-1.5, 1.5, 0), turned: yes,
-  form: one('full', 'tkl', '75', '60', '9', '7', '4'), hidden: yes, pad: (v) => (Array.isArray(v) ? v : []).slice(0, 9).map((code) => (typeof code === 'string' && /^[0-9a-f]{1,4}$/.test(code) ? code : '')), language: one('us', 'uk', 'jp', 'de', 'fr', 'es'),
+  form: one('full', 'tkl', '75', '60', '9', '7', '4', '2'), counter: yes, hype: yes, hidden: yes, pad: (v) => (Array.isArray(v) ? v : []).slice(0, 9).map((code) => (typeof code === 'string' && /^[0-9a-f]{1,4}$/.test(code) ? code : '')), language: one('us', 'uk', 'jp', 'de', 'fr', 'es'),
   effect, mouseEffect: effect, color: color('#ffffff'), color2: color('#101828'), speed: number(0.25, 3, 1), bright: number(0.1, 1.5, 1), glow: yes, strip: yes,
   mouse: yes, mouseNumbers: yes, mouseArea: one('all', 'one'), mouseLeft: yes, mouseArm: one('type', 'camera', 'mouse'),
   mouseBuild: all({ type: one('gaming', ...MOUSE_TYPES.map((t) => t.id)), size: number(0.6, 1.5, 1), long: number(0.7, 1.3, 1), wide: number(0.7, 1.3, 1), tall: number(0.6, 1.4, 1),

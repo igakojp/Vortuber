@@ -4,8 +4,9 @@
 // so it is free to leave the shoulder. That keeps the hands on target even though Vortex arms are short and stiff.
 import * as THREE from '../vendor/three/three.module.js';
 import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
-import { createKeyboard, makeReflections } from './keyboard.js';
+import { createKeyboard, makeReflections, keyName, EFFECT_USES } from './keyboard.js';
 import { createMouse } from './mouse.js';
+import { createCounter, createSparks } from './rhythm.js';
 import { createGlitch } from './glitch.js';
 import { createChair } from './chair.js';
 
@@ -580,6 +581,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     on: false, size: 1, side: 0, height: 0, turned: false, form: 'full', language: 'us', pad: undefined, hidden: false,
     effect: 'still', color: '#ffffff', color2: '#101828', speed: 1, bright: 1, glow: true, strip: false, mouse: false, mouseLeft: false, mouseArm: 'type', mouseArea: 'all', mouseEffect: 'still',
     mouseBuild: {}, mouseLook: {}, mouseLight: null, mouseNumbers: false, // see mouse.js
+    counter: false, hype: false, // see rhythm.js
     caseColor: '#28292c', keyColor: '#1d1e20', sideColor: '#1d1e20', enterColor: '#1d1e20',
   };
   const MODEL = ['form', 'language', 'pad'];
@@ -588,6 +590,10 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   let made = ''; // which keyboard `board` is, and how it was last painted
   let painted = '';
   let board = null;
+  let counter = null; // what counts the keys of a small keypad
+  let sparks = null;
+  let taps = []; // when keys were pressed in the last second
+  let tapped = 0;
   let mouse = null;
   let mouseMade = ''; // which mouse it is
   let mouseOwn = null; // its own light, when it isn't the keyboard's
@@ -598,8 +604,8 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   const REST_AFTER = 1000; // ms without typing before the hand goes back to the mouse
   const mouseHand = () => (desk.turned === desk.mouseLeft ? 0 : 1); // on the screen: 0 is left
   // mouseArm: 'type' also types, 'camera' follows the camera or else rests on the mouse, 'mouse' never leaves the mouse.
-  // With only 9 keys there is no need for it, so then the other hand has the keys.
-  const neverTypes = (i) => desk.mouse && (desk.mouseArm !== 'type' || desk.form === '9') && i === mouseHand();
+  // With only 9 or 2 keys there is no need for it, so then the other hand has the keys.
+  const neverTypes = (i) => desk.mouse && (desk.mouseArm !== 'type' || ['9', '2'].includes(desk.form)) && i === mouseHand();
   const neverTracked = (i) => desk.on && desk.mouse && desk.mouseArm === 'mouse' && i === mouseHand();
   const typists = [0, 1].map(() => ({ grip: 'finger', typing: false, seenAt: -1e9, held: [], key: null, at: -1e9, tip: new THREE.Vector3() }));
 
@@ -609,7 +615,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     Object.assign(desk, want || { on: false });
     if (desk.mouse && !hadMouse) pointer.on = true;
     if (desk.on && made !== pick(MODEL)) {
-      if (board) { if (mouse) mouse.group.removeFromParent(); scene.remove(board.group); board.dispose(); for (const p of typists) { p.held = []; p.key = null; } }
+      if (board) { if (mouse) mouse.group.removeFromParent(); sparks?.mesh.removeFromParent(); counter?.dispose(); counter = null; scene.remove(board.group); board.dispose(); for (const p of typists) { p.held = []; p.key = null; } }
       board = createKeyboard({ ...desk, reflections });
       scene.add(board.group);
       made = pick(MODEL);
@@ -629,12 +635,23 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     if (mouse) {
       if (!mouse.group.parent) board.group.add(mouse.group);
       mouse.group.visible = desk.mouse;
-      mouse.group.position.set((board.halfWidth + 12 + mouse.pad.width / 2) * (desk.mouseLeft ? -1 : 1), -17, board.half - mouse.pad.depth / 2);
+      mouse.group.position.set((board.halfWidth + 12 + mouse.pad.width / 2) * (desk.mouseLeft ? -1 : 1), -17, (board.half - mouse.pad.depth / 2) * (mouse.tablet && desk.turned ? -1 : 1)); // level with the edge at the body
+      mouse.face?.(desk.turned);
       Object.assign(mouse.from, { x: mouse.group.position.x + board.corner.x, z: mouse.group.position.z + board.corner.z });
       board.span(desk.mouse ? mouse.from.x - mouse.pad.width / 2 : 0, desk.mouse ? mouse.from.x + mouse.pad.width / 2 : 0);
       if (!desk.mouse || !desk.on) mouse.release();
     }
     if (painted !== pick(LOOK)) { board.paint(desk); if (mouse) mouse.paint(desk); painted = pick(LOOK); }
+    if (!(desk.counter && board.small) && counter) { counter.group.removeFromParent(); counter.dispose(); counter = null; }
+    if (desk.counter && board.small) {
+      if (!counter) { counter = createCounter(reflections, board.keys, { width: board.halfWidth * 2, corner: board.corner }); board.group.add(counter.group); }
+      counter.face(desk.turned);
+      counter.group.position.set(0, -11, (desk.turned ? 1 : -1) * (board.half + 4 + counter.depth / 2)); // on the viewers' side
+      counter.paint(desk, board.keys.map((k) => (desk.hidden ? '' : keyName(k.code, desk.language))), (EFFECT_USES[desk.effect] || '').includes('a'));
+    }
+    if (desk.hype && !sparks) sparks = createSparks();
+    if (sparks && sparks.mesh.parent !== board.group) board.group.add(sparks.mesh);
+    if (!desk.on) { counter?.release(performance.now()); taps = []; }
     if (!desk.on || turned) { board.release(); for (const p of typists) { p.held = []; p.key = null; } }
     // It faces the avatar, or the viewer when turned around. Either way it leans toward the camera, so the keys
     // can be seen, and the letters are in front of the body, not the middle of the keyboard.
@@ -651,7 +668,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     while (near < 1.6 && avatar && avatar.worn.some((p) => p.z > near && p.y > under(p.z))) near += 0.05;
     // With a mouse next to it, the keyboard itself is in the middle, so the hand can reach both.
     const aside = desk.mouse ? 0 : board.aside * scale;
-    g.position.set((desk.turned ? aside : -aside) + desk.side, y, near + half * Math.cos(LEAN));
+    // A tablet is about as wide as the body, so the two stand in front of it together.
+    const apart = desk.mouse && mouse?.tablet && board.small ? (mouseHand() ? -1 : 1) * 0.5 * (mouse.pad.width + 12) * scale * 0.72 : 0;
+    g.position.set((desk.turned ? aside : -aside) + apart + desk.side, y, near + half * Math.cos(LEAN));
     g.updateMatrixWorld(true);
     spills.forEach((light, i) => light.position.set((i - 1) * board.halfWidth * 0.66, -30, 0).applyMatrix4(g.matrixWorld));
   }
@@ -663,7 +682,21 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const key = board && desk.on && board.find(code, desk.hidden);
     if (!key) return;
     const now = performance.now();
+    const again = key.down;
     board.press(key, down, now);
+    counter?.press(board.keys.indexOf(key), down, now);
+    if (mouse?.tablet && board.small) {
+      if (down && !again) mouse.tap(now, tapped);
+      mouse.hold(board.keys.some((k) => k.down), now);
+    }
+    if (down && !again && desk.hype) {
+      taps.push(now);
+      tapped++;
+      const fast = taps.filter((t) => now - t < 1000).length, at = board.touch(key, new THREE.Vector3());
+      const color = board.lightAt(key, desk.effect);
+      if (color.r + color.g + color.b < 0.3) color.set(desk.keyColor).lerp(new THREE.Color('#ffffff'), 0.4);
+      sparks?.burst(at.x, at.y + 2, at.z, color, fast > 9 ? 5 : fast > 5 ? 3 : 2, fast > 9 ? 1.25 : 0.85);
+    }
     if (!down) { for (const p of typists) p.held = p.held.filter((k) => k !== key); return; }
     // Each hand has its own half. Space goes to the hand that didn't type last, and one free hand does it all.
     let i = key.hand === 'any' ? (typists[0].at < typists[1].at ? 0 : 1) : (key.hand === 'left') === desk.turned ? 0 : 1;
@@ -711,6 +744,8 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   function typeKeys(shoulders, dt, now) {
     if (!board || !desk.on) { for (const p of typists) p.typing = false; return [null, null]; }
     board.step(dt, now);
+    counter?.step(dt, now);
+    sparks?.step(dt);
     if (mouse && desk.mouse) {
       // The hand rests on the mouse: once the camera loses it, and a moment after the last key.
       const resting = !typists[mouseHand()].held.length && now - Math.max(typists[0].at, typists[1].at) > REST_AFTER;
@@ -889,7 +924,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const slow = 1 - Math.exp(-dt * 4);
     const lastTap = Math.max(typists[0].at, typists[1].at);
     live.busy = lerp(live.busy, alone && now - lastTap < 1200 ? 1 : 0, slow);
-    live.glance = lerp(live.glance, alone ? (now - lastTap < 4000 ? 1 : 0.35) : 0, slow);
+    live.glance = lerp(live.glance, alone ? (desk.hype && board.small ? 0.12 : now - lastTap < 4000 ? 1 : 0.35) : 0, slow);
     live.look = lerp(live.look, alone && now - lastTap < 4000 ? THREE.MathUtils.clamp((typists[0].tip.x + typists[1].tip.x) / 2, -2, 2) : 0, slow);
     live.tap *= Math.exp(-dt * 13);
     follow('hYaw', t ? t.head.yaw : live.look * 0.13);
@@ -911,6 +946,16 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       hPitch: -breath * 0.012 + speech * 0.045 * Math.sin(clock * 6.1) * (0.6 + 0.4 * Math.sin(clock * 1.9)),
       hRoll: calm * 0.018 * Math.sin(clock * 0.47 + 2) + speech * 0.022 * Math.sin(clock * 3.1 + 1),
     };
+    // It gets into it when a song is fast: nods along, bounces and sways.
+    taps = taps.filter((t) => now - t < 1000);
+    live.hype = lerp(live.hype || 0, desk.on && desk.hype ? THREE.MathUtils.smoothstep(taps.length, 2, 12) : 0, 1 - Math.exp(-dt * 2.5));
+    if (live.hype > 0.001) {
+      const beat = clock * Math.PI * 2.9, much = live.hype * (t ? 0.45 : 1), nod = Math.abs(Math.sin(beat));
+      idle.hPitch += much * (0.13 * nod - 0.05);
+      idle.hRoll += much * 0.045 * Math.sin(beat);
+      idle.y += much * 0.05 * nod;
+      idle.roll += much * 0.018 * Math.sin(beat);
+    }
     // Arms that hang down swing a little when the body moves.
     const swingTo = THREE.MathUtils.clamp(-(speed.bodyX || 0) * 0.06 - live.roll * 0.3, -0.35, 0.35);
     for (let n = 0; n < 4; n++) { live.swingSpeed += ((swingTo - live.swing) * 60 - live.swingSpeed * 6) * (dt / 4); live.swing += live.swingSpeed * (dt / 4); }

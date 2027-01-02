@@ -94,7 +94,18 @@ In **Movement**, turn on **Make the avatar bug out** and it gets dragged around 
 Click **Keyboard** under the avatar and the avatar presses the keys you press on your real keyboard, in any window.
 A hand the camera can see moves as usual, and a hand it can't see types. Turn off **Track arms** in **Movement** to keep both arms on the keyboard and mouse, while the camera moves only the head and body. The **Keyboard** tab has ready-made styles, and settings for the size, the language on the keys, the lights and the colors.
 
-There are also three small keypads: **6 keys and a bar** and **4 keys**, as made for rhythm games, and **9 keys**. Click one of the keys in the **Keyboard** tab, then press the key you want there. The avatar only presses those. For white keys on a black case, pick the style **Marshmallow**. With **Hide which keys I press** on, it presses a random one of them instead.
+There are also four small keypads: **6 keys and a bar**, **4 keys** and **2 keys**, as made for rhythm games, and **9 keys**. Click one of the keys in the **Keyboard** tab, then press the key you want there. The avatar only presses those. For white keys on a black case, pick the style **Marshmallow**. With **Hide which keys I press** on, it presses a random one of them instead.
+
+### osu! and other rhythm games
+
+Under **Rhythm games** in the **Keyboard** tab, one click sets everything up:
+
+- **osu!** gives the avatar a keypad with Z and X, and a pen tablet. The pen follows your cursor, and every hit pops a circle on the tablet. It works the same if you play with a mouse.
+- **Mania, 4 keys** and **Mania, 7 keys** give it a keypad for both hands, usually with D F J K, or S D F J K L and the space bar.
+
+If you play with other keys, click them under **Size and letters** and press your own. A display in front of the keypad counts your keys and shows how many you press per second. Sparks fly, and the avatar nods along when you're fast. Both have a switch below the keypad. **Off** brings back the keyboard and mouse you had.
+
+### Lights and privacy
 
 Under **Lights** you can pick an effect, such as fire, rain, or keys that light up, ripple or heat up when you press them. **Keyboard lights** turns them off.
 
@@ -106,7 +117,7 @@ On Linux with Wayland, nobody can ask where the pointer is. The avatar's mouse m
 
 The avatar also uses a mouse, with every button and the wheel. Its hand rests on the mouse, unless that hand is typing or the camera sees it. With **The mouse arm** in the **Mouse** tab you can keep that arm off the keyboard, so the other one types every key. It follows your pointer over all your monitors, or only the one you're on, and it keeps moving in games that hold the pointer still.
 
-In the **Mouse** tab you can pick from 12 types, such as ergonomic, honeycomb, vertical, trackball or one with 12 side buttons, and change the size, shape, buttons, colors, lights and mouse pad. You can also turn the mouse off there.
+In the **Mouse** tab you can pick from 12 types, such as ergonomic, honeycomb, vertical, trackball or one with 12 side buttons, or a pen tablet, and change the size, shape, buttons, colors, lights and mouse pad. You can also turn the mouse off there.
 
 Windows only reports two side buttons. If your mouse has more and they type 1, 2, 3 and so on, turn on **Number keys press the side buttons**.
 
@@ -118,13 +129,19 @@ On a Mac and on Linux it works differently, see below.
 
 1. Start SteamVR and click **VR** under the avatar.
 2. Put your headset on. The avatar follows you as soon as you wear it, also while you play.
-3. Click **Calibrate VR** in the top right corner, or in **Movement**. It counts down from 5, so you can put the headset on. Stand up straight with your arms down and look at where the viewers should be until it says **Done!** You don't need a webcam for this.
+3. Click **Calibrate VR** in the top right corner, or in the **VR** tab. It counts down from 5, so you can put the headset on. Stand up straight with your arms down and look at where the viewers should be until it says **Done!** You don't need a webcam for this, and you hear the countdown.
 
-A headset and two controllers move the head, body and arms. For full body, add trackers, such as Vive, Tundra or SlimeVR ones, on your hips and feet. Chest, elbow and knee trackers work too. Give each tracker its role in SteamVR, under **Manage Trackers**. VorTuber guesses the ones without a role from where they are when you calibrate.
+You can also calibrate without touching the PC: stretch both arms out to the sides and hold that T-pose for 3 seconds, until you hear that it's done. This measures your arms too, so the avatar reaches as far as you do. Turn off **Calibrate with a T-pose** in the **VR** tab if you don't want it.
+
+A headset and two controllers move the head, body and arms. For full body, add trackers, such as Vive, Tundra or SlimeVR ones, on your hips and feet. Chest, elbow and knee trackers work too. VorTuber uses the roles from SteamVR, and guesses the others from where they are when you calibrate.
+
+The **VR** tab lists everything it sees, with the battery. If a tracker is on the wrong spot, pick the right one there. Not sure which one it is? Move it, and it lights up in the list. Your choice is remembered.
 
 - While you wear the headset, it takes over from the camera. Take it off and the camera goes on, if it's on.
 - Starting VR turns **Keyboard** off once, so the arms follow your hands. Click **Keyboard** to turn it back on: the arms then type and use the mouse, while the head, body and legs still follow you. When VR ends, the keyboard comes back if it was on.
-- The avatar keeps facing the viewers when you turn. With **Turn all the way around with me** it shows its back when you do.
+- Without trackers on your feet or knees, the avatar takes steps when you walk. **Take steps when I walk** turns that off.
+- If a controller or tracker is out of sight for a moment, that arm or leg stays where it was and then glides back, and doesn't fly off.
+- The avatar keeps facing the viewers when you turn. With **Turn all the way around with me** in the **VR** tab it shows its back when you do.
 
 ### VR on a Mac or on Linux
 
@@ -134,7 +151,7 @@ VorTuber only uses SteamVR on Windows, so here the headset uses its own browser 
 2. Open that address in the headset's browser, with the number at the end. The browser warns about it the first time, because VorTuber makes its own certificate. Click **Advanced**, then continue.
 3. Click **Start**. The avatar follows your head and both controllers or hands. Calibrate it like above.
 
-It only follows you while that page is open, so not while you play something else in the headset, and it doesn't use body trackers.
+It only follows you while that page is open, so not while you play something else in the headset. If the browser can track your body, it uses your hips, chest, knees and feet too.
 
 ## Friends
 
@@ -182,7 +199,7 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 
 - **Camera is busy:** most webcams only work in one app at a time. Remove the webcam from OBS or pick another one.
 - **VR says Waiting:** start SteamVR. VorTuber never starts it by itself.
-- **The body is crooked or the wrong leg moves in VR:** check the roles of your trackers in SteamVR, then click **Calibrate VR** again.
+- **The body is crooked or the wrong leg moves in VR:** check in the **VR** tab that every tracker is on the right spot, then calibrate again.
 - **Mic stops working:** VorTuber tries to connect again every 10 seconds. If that doesn't work for 2 minutes, it turns the mic off. Plug it back in and click **Mic**.
 - **Face changes when you're quiet:** raise the mic trigger in **Voice**.
 - **Avatar leans when you sit normally:** click **Calibrate** again, or lower **Lean, turn and bounce** in **Movement**.

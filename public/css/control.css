@@ -21,7 +21,7 @@ input[type=text], input[type=search], input[type=number], select { width: 100%; 
 .rail svg { width: 24px; height: 24px; }
 .rail button:hover { color: var(--text); background: var(--panel); }
 .rail button[aria-selected=true] { color: var(--accent); background: var(--panel); }
-@media (max-height: 590px) { .rail { padding-block: 4px; gap: 0; } .rail button { padding: 4px 0; gap: 1px; } .rail svg { width: 20px; height: 20px; } }
+@media (max-height: 680px) { .rail { padding-block: 4px; gap: 0; } .rail button { padding: 4px 0; gap: 1px; } .rail svg { width: 20px; height: 20px; } }
 
 /* ---- Settings ---- */
 .panel { overflow-y: auto; scrollbar-gutter: stable; background: var(--panel); }
@@ -37,6 +37,10 @@ h3 .reset { float: right; margin-top: -6px; }
 .person span { font-size: 13px; color: var(--muted); }
 .person.off b { color: var(--muted); }
 .person button { min-height: 32px; padding: 3px 9px; font-size: 13px; white-space: nowrap; }
+.devices .person { border-left: 3px solid transparent; padding-left: 9px; margin-left: -12px; transition: border-color .3s, background-color .3s; }
+.devices .person.moving { border-left-color: var(--on); background: var(--raised); }
+.devices .person.bad span { color: var(--bad); }
+.devices select { width: auto; max-width: 140px; min-height: 34px; padding: 4px 6px; font-size: 13px; }
 .in { margin-top: 8px; }
 .in #groupInvite { flex: 1; }
 #groupName { width: 100%; }

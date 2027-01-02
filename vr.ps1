@@ -2,9 +2,11 @@
 # It only looks along in the background: it never starts SteamVR, and never shows anything in the headset.
 # Prints one line at a time, and saves nothing:
 #   s none / waiting / headset / on     SteamVR isn't installed / isn't running / has no headset / works
-#   n 3 3 0 1 vive_tracker_waist        device 3: its kind (1 headset, 2 controller, 3 tracker), hand (1 left, 2 right),
-#                                       1 while it is in use or 0 when it was put down, and what SteamVR calls it
-#   f 0 x y z a b c d 3 x y z ...       where every device is: its number, place in mm, and rotation (a quaternion, times 10000)
+#   n 3 3 0 1 vive_tracker_waist LHR-1 80   device 3: its kind (1 headset, 2 controller, 3 tracker), hand (1 left, 2 right),
+#                                       1 while it is in use or 0 when it was put down, what SteamVR calls it, its serial
+#                                       number, and its battery in percent or -1
+#   f 0 1 x y z a b c d 3 1 x y z ...   where every device is: its number, 1 while it is tracked or 0 when it's out of sight,
+#                                       place in mm, and rotation (a quaternion, times 10000)
 # Stops by itself when the server does.
 param([int]$Server)
 $source = @'
@@ -39,11 +41,13 @@ public static class VrReader {
   }
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void GetPoses(int origin, float ahead, IntPtr poses, uint count); // 11
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int OfDevice(uint device); // 15 activity, 18 hand, 19 kind
+  [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate float GetNumber(uint device, int property, out int error); // 22
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate uint GetText(uint device, int property, byte[] text, uint size, out int error); // 27
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] [return: MarshalAs(UnmanagedType.I1)] delegate bool NextEvent(IntPtr data, uint size); // 29
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void Leaving(); // 43
 
-  const int Devices = 64, Background = 3, Standing = 1, ControllerType = 7000, NoHeadset = 108, QuitEvent = 700;
+  const int Devices = 64, Background = 3, Standing = 1, ControllerType = 7000, Serial = 1002, Battery = 1012, NoHeadset = 108, QuitEvent = 700;
+  const float Ahead = 0.015f; // seconds: about as long as it takes until the avatar is drawn
   static TextWriter output;
   static string said = "";
 
@@ -98,37 +102,45 @@ public static class VrReader {
     var activity = Call<OfDevice>(system, 15);
     var hand = Call<OfDevice>(system, 18);
     var kind = Call<OfDevice>(system, 19);
+    var getNumber = Call<GetNumber>(system, 22);
     var getText = Call<GetText>(system, 27);
     var nextEvent = Call<NextEvent>(system, 29);
     var leaving = Call<Leaving>(system, 43);
     int size = Marshal.SizeOf(typeof(Pose));
     IntPtr poses = Marshal.AllocHGlobal(size * Devices), news = Marshal.AllocHGlobal(256);
     var names = new string[Devices];
+    var places = new float[Devices][]; // where each was last
     var text = new byte[256];
+    Func<uint, int, string> word = delegate(uint device, int property) {
+      int error;
+      uint length = getText(device, property, text, (uint)text.Length, out error);
+      return error == 0 && length > 1 && length <= text.Length ? Regex.Replace(Encoding.UTF8.GetString(text, 0, (int)length - 1), "[^\\w.-]", "_") : "-";
+    };
     var line = new StringBuilder();
     int lookedAt = Environment.TickCount - 1000;
     try {
       while (true) {
         while (nextEvent(news, 64)) if (Marshal.ReadInt32(news) == QuitEvent) { leaving(); return; }
-        getPoses(Standing, 0, poses, Devices);
+        getPoses(Standing, Ahead, poses, Devices);
         bool look = Environment.TickCount - lookedAt >= 500;
         if (look) lookedAt = Environment.TickCount;
         line.Length = 0;
         line.Append('f');
         for (int i = 0; i < Devices; i++) {
           var p = (Pose)Marshal.PtrToStructure(new IntPtr(poses.ToInt64() + i * size), typeof(Pose));
-          if (!p.Connected || !p.Valid) continue;
+          if (!p.Connected) { places[i] = null; continue; }
+          if (p.Valid) places[i] = p.M;
+          if (places[i] == null) continue;
           if (look || names[i] == null) {
-            int what = kind((uint)i), error;
-            uint length = getText((uint)i, ControllerType, text, (uint)text.Length, out error);
-            string type = error == 0 && length > 1 ? Regex.Replace(Encoding.UTF8.GetString(text, 0, (int)length - 1), "[^\\w.-]", "_") : "-";
-            int busy = activity((uint)i);
-            string name = what + " " + hand((uint)i) + " " + (busy == 3 || busy == 4 ? 0 : 1) + " " + type;
+            int what = kind((uint)i), busy = activity((uint)i), error;
+            float full = getNumber((uint)i, Battery, out error);
+            int battery = error == 0 && full >= 0 && full <= 1 ? (int)Math.Round(full * 100) : -1;
+            string name = what + " " + hand((uint)i) + " " + (busy == 3 || busy == 4 ? 0 : 1) + " " + word((uint)i, ControllerType) + " " + word((uint)i, Serial) + " " + battery;
             if (names[i] != name) { names[i] = name; output.WriteLine("n " + i + " " + name); }
           }
           if (names[i][0] < '1' || names[i][0] > '3') continue; // base stations and the like
-          line.Append(' ').Append(i);
-          Place(p.M, line);
+          line.Append(' ').Append(i).Append(p.Valid && p.Result != 101 && p.Result != 201 ? " 1" : " 0"); // those mean out of range
+          Place(places[i], line);
         }
         Say("on");
         output.WriteLine(line.ToString());

@@ -75,13 +75,16 @@ function createFloor(gl) {
   };
 }
 
+// Where the rest of the body is, from headsets that work that out.
+const BODY = { waist: 'hips', chest: 'chest', left_elbow: 'left-arm-lower', right_elbow: 'right-arm-lower', left_knee: 'left-lower-leg', right_knee: 'right-lower-leg', left_foot: 'left-foot-ankle', right_foot: 'right-foot-ankle' };
+
 const place = ({ position: p, orientation: q }, turn = q) => ({ p: [p.x, p.y, p.z], q: [turn.x, turn.y, turn.z, turn.w] });
 
 start.onclick = async () => {
   problem = '';
   start.disabled = true;
   try {
-    const run = await navigator.xr.requestSession(mode, { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] });
+    const run = await navigator.xr.requestSession(mode, { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'body-tracking'] });
     session = run;
     let sentAt = 0;
     run.addEventListener('end', () => { session = null; send([{ kind: 1, used: false, p: [0, 0, 0], q: [0, 0, 0, 1] }]); show(); });
@@ -111,7 +114,11 @@ start.onclick = async () => {
         if (!at) continue;
         done.add(hand);
         const way = frame.getPose(s.targetRaySpace, space); // where it points, which is how SteamVR turns a controller
-        devices.push({ kind: 2, hand, used: true, ...place(at.transform, way?.transform.orientation) });
+        devices.push({ kind: 2, hand, used: true, ok: !at.emulatedPosition, ...place(at.transform, way?.transform.orientation) });
+      }
+      for (const [part, name] of Object.entries(BODY)) {
+        const joint = frame.body?.get(name), at = joint && frame.getPose(joint, space);
+        if (at) devices.push({ kind: 3, part, used: true, ...place(at.transform) });
       }
       send(devices);
     };

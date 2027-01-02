@@ -2,6 +2,7 @@
 // toward the person who uses it. It lies on y = 0. The thumb is on the left (-x); left-handed mice are mirrored.
 import * as THREE from '../vendor/three/three.module.js';
 import { edgePoints, strike, letGo } from './keyboard.js';
+import { createTablet, drawTablet } from './rhythm.js';
 
 const HIGH = 3; // the pad
 const SIZE = 1.25; // a bit larger than real, as the avatar's hands are too
@@ -132,10 +133,10 @@ const TYPES = {
   },
 };
 const BASE = { F: 1, tuck: 0.075, C: 0, e: 2.2, b: 0.4, i: 0.9, edge: 0.86, seam: 0.014, slope: 0, chamfer: 0, rough: [0.55, 0.48], gripStyle: 'dots', logo: 0.55, palm: 0.22, extras: [], topButtons: [-0.3, -0.17], frontAt: [[-0.84, -0.44], [0.62, 0.8]], ball: null, thumbWheel: null, strips: null };
-export const MOUSE_TYPES = Object.entries(TYPES).map(([id, { name, ball }]) => ({ id, name, ball: !!ball }));
+export const MOUSE_TYPES = [...Object.entries(TYPES).map(([id, { name, ball }]) => ({ id, name, ball: !!ball })), { id: 'tablet', name: 'Pen tablet', ball: false }];
 // What a real one has. Every one of these can be changed.
 export const mouseParts = (type) => ({
-  sides: { mmo: '12', multi: '3', small: '0', slim: '0', retro: '0', trackball: '0', bigball: '0' }[type] || '2',
+  sides: { mmo: '12', multi: '3', small: '0', slim: '0', retro: '0', trackball: '0', bigball: '0', tablet: '0' }[type] || '2',
   top: { multi: '2', light: '1', mmo: '2', office: '1', vertical: '1' }[type] || '0',
   front: { multi: '2', trackball: '2' }[type] || '0',
   both: false, holes: type === 'light', grip: ['multi', 'mmo', 'office', 'vertical'].includes(type), cable: ['retro', 'light', 'multi', 'ergo'].includes(type), sideLight: type === 'mmo',
@@ -599,6 +600,7 @@ function paintPad(texture, design, a, b) {
 
 // want: see STANDARD. before: the mouse this one replaces, to go on from its place.
 export function createMouse(reflections, want = {}, mirrored = false, before = null) {
+  if (want.type === 'tablet') return createTablet(reflections, want, mirrored);
   const build = { ...STANDARD, ...want };
   const s = shapeOf(build);
   const size = SIZE * build.size;
@@ -857,6 +859,7 @@ export function createMouse(reflections, want = {}, mirrored = false, before = n
 
 // A flat drawing of a mouse from above, for the buttons that pick one. Without a look it is just the outline.
 export function drawMouse(type, look = null) {
+  if (type === 'tablet') return drawTablet(look);
   const s = shapeOf({ ...STANDARD, type });
   const parts = mouseParts(type);
   const n = (v) => Math.round(v * 10) / 10;
