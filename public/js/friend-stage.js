@@ -1,8 +1,8 @@
-// Shows the friend's avatar on a canvas of its own, behind yours. Used by the app and by the page in OBS.
+// Shows friends' avatars, each on a canvas of its own behind yours. Used by the app and by the page in OBS.
 import { createStage } from './avatar.js';
 
 // how: for createStage. onProblem gets a text, or '' when it is fine.
-export function createFriendStage(canvas, how, onProblem = () => {}) {
+function createFriendStage(canvas, how, onProblem = () => {}) {
   let stage = null; // made when a friend is there for the first time
   let shown = false, sharp = 0, view = {};
   let user = null, config = '', smoothing = 0.24, wild = 1, glitch = null, glitchKey = '', lastPose = 0, talkTimer = 0, again = 0;
@@ -32,6 +32,9 @@ export function createFriendStage(canvas, how, onProblem = () => {}) {
       stage.setTalking(false);
       stage.setKeyboard({ on: false });
       config = '';
+      stage.setExpression(null);
+      stage.setGlitch(null);
+      glitch = null;
       lastPose = 0;
       glitchKey = '';
     },
@@ -73,10 +76,47 @@ export function createFriendStage(canvas, how, onProblem = () => {}) {
   };
 }
 
-// Where both avatars go. side: 1 puts the friend on the right. gap: how far apart, 1 is from edge to edge.
-export function placesOf(view, { side, gap, size, lift }, together) {
+// Everyone's stages. before: the canvas of your own avatar. People come and go, so canvases are used again.
+export function createFriendStages(before, how, onProblem = () => {}) {
+  const used = new Map(); // id of the person -> stage
+  const free = [];
+  let sharp = 0;
+  function make() {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'friend';
+    before.before(canvas);
+    const s = { who: null };
+    s.stage = createFriendStage(canvas, how, (text) => onProblem(s.who, text));
+    return s;
+  }
   return {
-    mine: { ...view, shift: together ? (-side * gap) / 2 : 0 },
-    friend: { ...view, zoom: view.zoom * size, lift: view.lift + lift, shift: together ? (side * gap) / 2 : 0 },
+    // views: [id, view] of everyone to show. The others go away.
+    show(views) {
+      const ids = new Set(views.map(([id]) => id));
+      for (const [id, s] of used) if (!ids.has(id)) { s.stage.show(false); s.who = null; used.delete(id); free.push(s); }
+      for (const [id, view] of views) {
+        let s = used.get(id);
+        if (!s) { s = free.pop() || make(); s.who = id; used.set(id, s); s.stage.setSharp(sharp); }
+        s.stage.setView(view);
+        s.stage.show(true);
+      }
+    },
+    handle(id, m) { used.get(id)?.stage.handle(m); },
+    setSharp(lines) { sharp = lines; for (const s of used.values()) s.stage.setSharp(lines); },
+  };
+}
+
+// Where everyone goes, next to each other. side: where the friends are, 'right', 'left' or 'around' you. gap: how far apart.
+// With more people everyone gets smaller, so that all fit. -> { mine, friends: a view for each }
+const SIZES = [1, 1, 1, 0.85, 0.72, 0.6, 0.52];
+export function placesOf(view, { side, gap, size, lift }, friends) {
+  const all = friends + 1;
+  const me = side === 'right' ? 0 : side === 'left' ? friends : Math.floor(friends / 2);
+  const step = gap * Math.min(1, 2 / all);
+  const at = (i) => (i - friends / 2) * step;
+  const zoom = view.zoom * (SIZES[all] || 0.5);
+  return {
+    mine: { ...view, zoom, shift: at(me) },
+    friends: Array.from({ length: friends }, (_, i) => ({ ...view, zoom: zoom * size, lift: view.lift + lift, shift: at(i < me ? i : i + 1) })),
   };
 }

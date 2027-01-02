@@ -29,7 +29,8 @@ const defaults = {
   micId: '', micThreshold: 0.45, talkFace: 354, autoStart: false, tab: 'setup',
   obsSize: '0', recSize: '2160', recWide: 1080, recHigh: 1920, recVoice: true,
   glitchWild: 1, glitchKeys: null,
-  friendSide: 'right', friendGap: 1, friendSize: 1, friendLift: 0, friendTogether: true,
+  friendSide: 'around', friendGap: 1, friendSize: 1, friendLift: 0, friendTogether: true,
+  groups: [], groupHidden: [], groupAuto: false, groupLast: '',
 };
 const stored = readStore();
 const S = { ...defaults, ...stored };
@@ -55,7 +56,7 @@ function readStore() { try { return JSON.parse(localStorage.getItem(STORE) || '{
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch {} }
 
 const stage = createStage($('stage'), { transparent: true, maxFps: 30 });
-let friends = null; // the other player's avatar
+let friends = null; // the other players' avatars
 const link = createLink((m) => {
   friends?.mine(m);
   if (m.type === 'key') stage.pressKey(m.code, m.down);
@@ -67,7 +68,7 @@ const link = createLink((m) => {
   else if (m.type === 'expression') { stage.setExpression(m.id); faces.show(m.id); }
   else if (m.type === 'glitch') { glitchAt = m.at; showGlitch(); }
 });
-// What goes to the pages in OBS about your avatar goes to a friend too.
+// What goes to the pages in OBS about your avatar goes to your friends too.
 const tell = link.send;
 link.send = (m) => { tell(m); friends?.mine(m); };
 link.onStatus((ok) => {
@@ -1061,10 +1062,13 @@ async function loadFaces() {
   } catch (e) { grid.textContent = e.message; }
 }
 
-// ---------- Friend ----------
+// ---------- Friends ----------
+for (const list of ['groups', 'groupHidden']) S[list] = Array.isArray(S[list]) ? [...S[list]] : [];
 friends = createFriends({
   S,
+  save,
   tell,
+  obsUrl,
   getConfig: () => ({ userId: S.userId, name: S.userName || '', smoothing: viewOf().smoothing, talkFace: S.talkFace, expressions: expressionsOf(), keyboard: { ...keyboardOf(), mouseNumbers: false }, glitchWild: S.glitchWild }),
   getView: viewOf,
   onPlace: () => { if (friends) stage.setView(friends.myView(viewOf())); },
@@ -1075,12 +1079,7 @@ bindRange('friendGap', pct, syncFriend);
 bindRange('friendSize', pct, syncFriend);
 bindRange('friendLift', (v) => v.toFixed(1), syncFriend);
 bindCheck('friendTogether', syncFriend);
-$('friendUrl').value = `${obsUrl}?who=friend`;
-$('friendUrlCopy').onclick = async () => {
-  try { await navigator.clipboard.writeText($('friendUrl').value); } catch { $('friendUrl').select(); document.execCommand('copy'); }
-  $('friendUrlCopy').textContent = 'Copied';
-  setTimeout(() => { $('friendUrlCopy').textContent = 'Copy'; }, 1500);
-};
+bindCheck('groupAuto', () => {});
 syncFriend();
 
 // ---------- Start ----------

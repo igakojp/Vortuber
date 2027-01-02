@@ -38,7 +38,7 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 - **Glitch:** make the avatar bug out with a shortcut, just for fun.
 - **Keyboard:** click **Keyboard** under the avatar to make it type and use a mouse along with you.
 - **View:** show the full body or only the upper body, and set the zoom.
-- **Friend:** put a friend's avatar next to yours.
+- **Friends:** make a group and put your friends' avatars next to yours.
 - **Record:** click **Record** under the avatar to make a video of it with no background.
 
 ### Running and updating
@@ -91,19 +91,20 @@ A headset and two controllers move the head, body and arms. For full body, add t
 - Starting VR turns **Keyboard** off once, so the arms follow your hands. Click **Keyboard** to turn it back on: the arms then type and use the mouse, while the head, body and legs still follow you. When VR ends, the keyboard comes back if it was on.
 - The avatar keeps facing the viewers when you turn. With **Turn all the way around with me** it shows its back when you do.
 
-## Friend
+## Friends
 
-Show a friend's avatar next to yours, moving and talking live. You both need VorTuber. It doesn't send your voices, so talk in a call, for example on Discord.
+Put your friends' avatars next to yours, moving and talking live. Everyone needs VorTuber. It doesn't send voices, so talk in a call, for example on Discord.
 
-1. In **Friend**, click **Invite a friend** and send the code to your friend.
-2. Your friend pastes it under **Got a code from your friend?**, clicks **Use it** and sends you the reply code.
-3. Paste the reply in the same place and click **Use it**. You both see both avatars now, also in OBS.
+1. In **Friends**, type a name under **Make a group** and click **Make it**. Read the warning and accept it, and the invite is copied right away.
+2. Send it to your friends. They paste it under **Join a group** and accept the warning, and that's it. After a few seconds you all see each other, also in OBS.
 
-Under **Place** you can change the side, distance, size and height. To move your friend around in OBS, turn off **Show both in the same OBS source** and add the link that shows up there as another Browser source.
+The group stays in your list, and the same invite keeps working. Next time everyone clicks **Join**, or turns on **Join again when VorTuber opens**. Up to 6 people can be in a group at the same time. More avatars take more power.
 
-Codes work once. If one of you closes VorTuber or the connection is lost, make a new invite. Recordings only show your own avatar.
+Under **Place** you can change where your friends stand, the distance, their size and height. **Hide** removes someone from your picture only. To move someone around in OBS, turn off **Show everyone in the same OBS source**, click **OBS link** next to their name and add it as another Browser source.
 
-Your PCs connect directly to each other, so your friend can see your IP address, and the codes have it in them too. Only do this with people you trust, and don't show the codes on stream.
+Recordings only show your own avatar.
+
+The PCs connect directly to each other, so everyone in the group can see your IP address. Anyone who has the invite can join, so only share it with people you trust and don't show it on stream. If someone has it who shouldn't, make a new group.
 
 ## Recording
 
@@ -126,7 +127,7 @@ You can add these to the end of the link:
 - `?user=123` always shows that player
 - `?framing=upper` or `?framing=full`
 - `?zoom=1.3`
-- `?who=me` or `?who=friend` shows only you or only your friend
+- `?who=me` shows only you, and `?who=123` only the friend with that player number
 
 Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 
@@ -139,7 +140,7 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 - **Face changes when you're quiet:** raise the mic trigger in **Voice**.
 - **Avatar leans when you sit normally:** click **Calibrate** again, or lower **Lean, turn and bounce** in **Movement**.
 - **Low fps:** the camera box says what is slow. For a slow PC, leave **Tracking quality** on **Automatic** or pick **Fast**. For a slow webcam, add light.
-- **Can't connect to a friend:** make new codes and try again. Some networks, such as at a school, block direct connections. Then it doesn't work there.
+- **Can't connect to a friend:** check that you both joined the same group and have the newest version. Some networks, such as at a school, block direct connections. Then it doesn't work there.
 
 ## Privacy
 
@@ -147,7 +148,7 @@ Your camera and mic are only used on your PC. OBS gets the movement, never the p
 Recordings are only saved on your PC. They show the avatar, never your camera, and have your voice only while **Record my voice** is on.
 The camera box only shows lines, unless you hold **Hold to show me**.
 The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC and are never saved.
-A friend you connect to gets your avatar, its settings and how it moves, never your camera or your voice. They see that you type, but every key is swapped for a random one before it's sent. To make a code, VorTuber asks a server of Google and one of Cloudflare for your PC's public address.
+Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. They see that you type, but every key is swapped for a random one before it's sent. While you're in a group, VorTuber asks a server of Google and one of Cloudflare for your PC's public address, and the PCs find each other through three public message servers (EMQX, Mosquitto and HiveMQ). What goes through those is encrypted with the group's code, but like any website they can see your IP address.
 Your headset, controllers and trackers are only read while **VR** is on.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.

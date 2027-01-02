@@ -14,7 +14,7 @@
   <button role="tab" id="tab-move" aria-controls="page-move"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M4 8l8 2 8-2M12 10v5M12 15l-4 6M12 15l4 6"/></svg>Movement</button>
   <button role="tab" id="tab-keys" aria-controls="page-keys"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>Keyboard</button>
   <button role="tab" id="tab-mouse" aria-controls="page-mouse"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></svg>Mouse</button>
-  <button role="tab" id="tab-friend" aria-controls="page-friend"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.500 20c0-3.800 2.900-6 6.500-6s6.500 2.200 6.500 6M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.600c2.200.8 3.500 2.700 3.500 5.400"/></svg>Friend</button>
+  <button role="tab" id="tab-friend" aria-controls="page-friend"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.500 20c0-3.800 2.900-6 6.500-6s6.500 2.200 6.500 6M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.600c2.200.8 3.500 2.700 3.500 5.400"/></svg>Friends</button>
   <button role="tab" id="tab-view" aria-controls="page-view"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>View</button>
 </nav>
 
@@ -323,51 +323,48 @@
   </section>
 
   <section id="page-friend" role="tabpanel" aria-labelledby="tab-friend">
-    <h2>Friend</h2>
-    <p class="note">Put a friend's avatar next to yours. You both need VorTuber. It doesn't send your voices, so talk in a call, for example on Discord.</p>
-    <div id="friendOff">
-      <button id="friendInvite" class="wide">Invite a friend</button>
-      <div id="friendMine" hidden>
-        <label class="field" for="friendCode" id="friendCodeTitle">Your invite</label>
-        <div class="row">
-          <input id="friendCode" type="text" readonly>
-          <button id="friendCopy">Copy</button>
-        </div>
-      </div>
-      <p id="friendNote" class="note" aria-live="polite"></p>
-      <label class="field" for="friendPaste">Got a code from your friend?</label>
+    <h2>Friends</h2>
+    <div id="groupNone">
+      <p class="note">Make a group and your avatars stand next to each other. Everyone needs VorTuber. It doesn't send voices, so talk in a call, for example on Discord.</p>
+      <p id="groupNote" class="note" aria-live="polite"></p>
+      <h3 id="groupsTitle">Your groups</h3>
+      <ul id="groups" class="people"></ul>
+      <h3>Join a group</h3>
       <div class="row">
-        <input id="friendPaste" type="text" placeholder="Paste it here" autocomplete="off" spellcheck="false">
-        <button id="friendUse">Use it</button>
+        <input id="joinCode" type="text" placeholder="Paste the invite here" aria-label="Invite" autocomplete="off" spellcheck="false">
+        <button id="joinGroup">Join</button>
       </div>
-      <button id="friendCancel" class="wide cancel" hidden>Cancel</button>
-      <p class="note">Your PCs connect directly to each other, so your friend can see your IP address. Only do this with people you trust, and don't show the codes on stream.</p>
+      <h3>Make a group</h3>
+      <div class="row">
+        <input id="newGroup" type="text" maxlength="40" placeholder="Name" aria-label="Name of the new group" autocomplete="off" spellcheck="false">
+        <button id="makeGroup">Make it</button>
+      </div>
     </div>
-    <div id="friendOn" hidden>
-      <p>Connected to <b id="friendName">your friend</b>.</p>
-      <p id="friendProblem" class="note bad"></p>
-      <button id="friendStop" class="wide">Disconnect</button>
-      <p class="note">They see how your avatar moves and that you type, but not which keys.</p>
+    <div id="groupIn" hidden>
+      <label class="field" for="groupName">Group</label>
+      <input id="groupName" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+      <div class="row in">
+        <button id="groupInvite">Copy invite</button>
+        <button id="groupLeave">Leave</button>
+      </div>
+      <p id="groupState" class="note" aria-live="polite"></p>
+      <ul id="people" class="people"></ul>
+      <p id="groupTrouble" class="note bad" hidden></p>
+      <p class="note">The others see how your avatar moves and that you type, but not which keys. Anyone with the invite can join.</p>
+      <label class="check"><span>Join again when VorTuber opens</span><input id="groupAuto" type="checkbox"></label>
     </div>
 
     <h3>Place <button class="reset" data-reset="friendSide friendGap friendSize friendLift friendTogether">Reset</button></h3>
-    <label class="field" for="friendSide">Your friend is</label>
-    <select id="friendSide"><option value="right">On the right</option><option value="left">On the left</option></select>
+    <label class="field" for="friendSide">Your friends are</label>
+    <select id="friendSide"><option value="around">Around me</option><option value="right">On the right</option><option value="left">On the left</option></select>
     <label class="field" for="friendGap">Distance <output id="friendGapOut"></output></label>
     <input id="friendGap" type="range" min="0.2" max="1.6" step="0.05">
-    <label class="field" for="friendSize">Your friend's size <output id="friendSizeOut"></output></label>
+    <label class="field" for="friendSize">Your friends' size <output id="friendSizeOut"></output></label>
     <input id="friendSize" type="range" min="0.4" max="1.6" step="0.05">
-    <label class="field" for="friendLift">Your friend up / down <output id="friendLiftOut"></output></label>
+    <label class="field" for="friendLift">Your friends up / down <output id="friendLiftOut"></output></label>
     <input id="friendLift" type="range" min="-3" max="3" step="0.1">
-    <label class="check"><span>Show both in the same OBS source</span><input id="friendTogether" type="checkbox"></label>
-    <div id="friendOwn">
-      <label class="field" for="friendUrl">Link for only your friend</label>
-      <div class="row">
-        <input id="friendUrl" type="text" readonly>
-        <button id="friendUrlCopy">Copy</button>
-      </div>
-      <p class="note">Add it in OBS as another Browser source, so you can move your friend around there.</p>
-    </div>
+    <label class="check"><span>Show everyone in the same OBS source</span><input id="friendTogether" type="checkbox"></label>
+    <p id="friendOwn" class="note">Click <b>OBS link</b> next to a friend and add it in OBS as another Browser source, so you can move each of them around there.</p>
     <p class="note">Recordings only show your own avatar.</p>
   </section>
 
@@ -404,7 +401,6 @@
 </aside>
 
 <main class="view">
-  <canvas id="friendStage"></canvas>
   <canvas id="stage"></canvas>
   <header>
     <h1>VorTuber</h1>
@@ -428,7 +424,6 @@
       <p id="updateMsg" class="note" hidden>A new version is ready. <button id="updateHere" class="link">Restart and update</button></p>
       <p id="recMsg" class="note" hidden><span id="recText"></span> <button id="recOpen" class="link">Show it</button></p>
       <p id="glitchNow" class="note" hidden>The avatar is glitching. <button id="glitchStop" class="link">Stop it</button></p>
-      <p id="friendGone" class="note" hidden>Your friend is gone.</p>
       <p id="camMsg" class="note"></p>
       <p id="vrMsg" class="note"></p>
       <p id="micMsg" class="note"></p>
@@ -443,6 +438,22 @@
     </div>
   </div>
 </main>
+
+<dialog id="groupWarning" aria-labelledby="warnTitle" aria-describedby="warnMain">
+  <h2 id="warnTitle" tabindex="-1" autofocus>Your IP address may be shown</h2>
+  <p id="warnMain" class="danger">Everyone in the group can find out your IP address. It can show roughly where you live, and someone could use it to attack your internet connection. Only go on if you trust everyone who has the invite.</p>
+  <ul>
+    <li><b>Anyone with the invite can join.</b> Don't post it in public or show it on stream.</li>
+    <li><b>They see</b> your avatar and its name, how it moves, and when you talk, type or use the mouse.</li>
+    <li><b>They don't get</b> your camera picture, your voice or which keys you press.</li>
+    <li><b>Public servers</b> help the PCs find each other. They can see your IP address too, but not what's in the group.</li>
+    <li><b>Leaving</b> disconnects you, but people may already have seen your IP address.</li>
+  </ul>
+  <div class="row">
+    <button id="warnCancel">Cancel</button>
+    <button id="warnOk"></button>
+  </div>
+</dialog>
 
 <dialog id="facePicker" aria-labelledby="pickerTitle">
   <h2><span id="pickerTitle"></span><button id="pickerClose" class="reset">Close</button></h2>

@@ -1,11 +1,12 @@
-// Connects two VorTubers directly to each other. There is no server of our own in between: one makes an invite code, the
-// other answers with a reply code, and the players send those to each other, for example over Discord.
-// The codes say where each PC can be reached. To find that out, each PC asks a public server for its own address.
+// Connects the PC to everyone else in a group, directly. They find each other with the group's code (friend-meet.js) and
+// tell each other there where they can be reached. To find that out, each PC asks a public server for its own address.
 import { readMessage } from './friend-data.js';
+import { createMeeting } from './friend-meet.js';
 
+export const MOST = 6; // people in a group at the same time, you included
 const ASK = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const MARK = 'VorTuber-';
-const CONNECT_IN = 45000; // ms to connect once both codes are there
+const TRY_FOR = 20000; // ms to connect to someone, before trying again
 
 const bytesTo64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const from64 = (s) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
@@ -32,128 +33,194 @@ async function makeCode(sdp, answerTo) {
   const data = [1, answerTo || 0, grab(sdp, 'ice-ufrag'), grab(sdp, 'ice-pwd'), bytesTo64(print), places.slice(0, 12)];
   return MARK + bytesTo64(await pipe(new TextEncoder().encode(JSON.stringify(data)), new CompressionStream('deflate-raw'), 1e5));
 }
-// -> { answerTo, name, sdp(setup) }. Everything is checked and written again, so a strange code can't do anything strange.
+// -> { answerTo, name, sdp(setup) }. Everything is checked and written again, so a strange message can't do anything strange.
 async function readCode(pasted) {
   const code = (pasted.match(/VorTuber-([\w-]{40,4000})/) || pasted.replace(/\s+/g, '').match(/VorTuber-([\w-]{40,4000})/))?.[1];
-  const bad = () => new Error("That isn't a whole VorTuber code. Copy all of it and try again.");
+  const bad = () => new Error('unreadable');
   if (!code) throw bad();
   let data;
   try { data = JSON.parse(new TextDecoder().decode(await pipe(from64(code), new DecompressionStream('deflate-raw'), 20000))); } catch { throw bad(); }
   if (!Array.isArray(data)) throw bad();
-  if (data[0] !== 1) throw new Error('That code is from another version of VorTuber. Restart VorTuber on both PCs, so both get the newest one.');
+  if (data[0] !== 1) throw new Error('another version');
   const [, answerTo, name, secret, print, places] = data;
   const word = (v) => typeof v === 'string' && /^[\w+/=-]{4,256}$/.test(v);
   if (!(answerTo === 0 || word(answerTo)) || !word(name) || !word(secret) || !word(print) || !Array.isArray(places)) throw bad();
   const prints = [...from64(print)].map((b) => b.toString(16).padStart(2, '0').toUpperCase());
   const good = places.filter((p) => Array.isArray(p) && typeof p[0] === 'string' && /^([0-9a-f:.]{3,45}|[\w-]{1,64}\.local)$/i.test(p[0]) && Number.isInteger(p[1]) && p[1] > 0 && p[1] < 65536 && Number.isInteger(p[2]) && p[2] >= 0 && p[2] < 2 ** 32).slice(0, 12);
   if (prints.length !== 32 || !good.length) throw bad();
-  // round: a try that got no answer is dropped after 15 seconds, and the same address isn't tried again. With another rank it counts as new.
+  // round: the same address isn't tried twice. With another rank it counts as new.
   const ways = (round) => good.map(([at, port, rank, kind], i) => `candidate:${i + 1 + round * 20} 1 udp ${Math.max(1, rank - round)} ${at} ${port} typ ${kind ? 'srflx raddr 0.0.0.0 rport 0' : 'host'}`);
   const sdp = (setup) => ['v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=group:BUNDLE 0', 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0',
     `a=ice-ufrag:${name}`, `a=ice-pwd:${secret}`, `a=fingerprint:sha-256 ${prints.join(':')}`, `a=setup:${setup}`, 'a=mid:0', 'a=sctp-port:5000', 'a=max-message-size:65536', ''].join('\r\n');
   return { answerTo, name, sdp, ways };
 }
 
-// onState(state, more): 'off', 'making', 'invited' (more: the code), 'replied' (more: the code), 'connecting', 'on',
-// 'failed' (more: why) or 'lost'. onMessage gets checked messages.
-export function createFriendLink({ onState, onMessage }) {
-  let pc = null, sure = null, quick = null; // sure: everything arrives in order. quick: only the newest counts.
-  let state = 'off', code = '', own = '', ways = () => [], knock = 0, round = 0, limit = 0;
-  const set = (next, more = '') => { state = next; code = more; onState(next, more); };
+// Waits until this PC knows its own addresses. Its public one is enough: the rest, if any, rarely adds something and can
+// take many seconds.
+const ready = (pc) => new Promise((ok) => {
+  let soon = 0;
+  const done = () => { clearTimeout(late); clearTimeout(soon); ok(); };
+  const late = setTimeout(done, 3000);
+  const look = () => { if (pc.iceGatheringState === 'complete') done(); else if (!soon && / typ srflx /.test(pc.localDescription?.sdp || '')) soon = setTimeout(done, 200); };
+  pc.onicegatheringstatechange = look;
+  pc.onicecandidate = look;
+  look();
+});
+const isId = (v) => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v);
 
-  function close() {
-    clearInterval(knock);
-    clearTimeout(limit);
-    const old = pc;
-    pc = sure = quick = null;
-    if (old) old.close();
+// onState: 'joining', 'on', 'offline' (no meeting server can be reached) or 'full'. onPeer(id, on): someone came or left.
+// onTrouble(count): how many people are there but can't be connected to. onName(name, at): what the others call the group, and since when.
+export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, onName, onTrouble }) {
+  const me = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const known = new Map(); // id -> { at, in, since }: who was heard of
+  const peers = new Map(); // id -> { pc, sure, quick, on, own, since, knock }
+  let meeting = null, left = false, inside = false, settle = 0, online = 0;
+  const startAt = Date.now();
+
+  const hi = (to) => meeting?.send({ t: 'hi', from: me, to, in: inside, name, nameAt });
+  function drop(id) {
+    const p = peers.get(id);
+    if (!p) return;
+    if (p.on && known.has(id)) known.get(id).since = Date.now();
+    peers.delete(id);
+    clearInterval(p.knock);
+    p.pc.close();
+    if (p.on) onPeer(id, false);
   }
-  function start() {
-    close();
-    const mine = pc = new RTCPeerConnection({ iceServers: ASK });
-    sure = mine.createDataChannel('sure', { negotiated: true, id: 1 });
-    quick = mine.createDataChannel('quick', { negotiated: true, id: 2, ordered: false, maxRetransmits: 0 });
-    for (const ch of [sure, quick]) {
-      ch.onmessage = (e) => { if (mine !== pc) return; const m = readMessage(e.data); if (!m) return; if (m.type === 'bye') lost(mine); else onMessage(m); };
-      ch.onopen = () => { if (mine === pc && sure.readyState === 'open' && quick.readyState === 'open') { clearInterval(knock); clearTimeout(limit); set('on'); } };
-      ch.onclose = () => lost(mine);
+  function start(id) {
+    drop(id);
+    const pc = new RTCPeerConnection({ iceServers: ASK });
+    // sure: everything arrives in order. quick: only the newest counts.
+    const p = { pc, on: false, own: '', since: Date.now(), knock: 0, sure: pc.createDataChannel('sure', { negotiated: true, id: 1 }), quick: pc.createDataChannel('quick', { negotiated: true, id: 2, ordered: false, maxRetransmits: 0 }) };
+    peers.set(id, p);
+    const gone = () => { if (peers.get(id) === p && p.on) drop(id); };
+    for (const ch of [p.sure, p.quick]) {
+      ch.onmessage = (e) => {
+        if (peers.get(id) !== p) return;
+        const m = readMessage(e.data);
+        if (!m) return;
+        if (m.type === 'bye') { known.delete(id); drop(id); } else onMessage(id, m);
+      };
+      ch.onopen = () => {
+        if (peers.get(id) !== p || p.on || p.sure.readyState !== 'open' || p.quick.readyState !== 'open') return;
+        p.on = true;
+        clearInterval(p.knock);
+        onPeer(id, true);
+        trouble();
+      };
+      ch.onclose = gone;
     }
-    mine.onconnectionstatechange = () => { if (mine.connectionState === 'failed') lost(mine); };
-    return mine;
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') gone(); };
+    return p;
   }
-  // While the codes still go back and forth, a failed try doesn't count.
-  function lost(which) { if (which !== pc || state !== 'on') return; close(); set('lost'); }
-
-  // Waits until this PC knows its own addresses.
-  const ready = (who) => new Promise((ok) => {
-    const done = () => { clearTimeout(timer); ok(); };
-    const timer = setTimeout(done, 5000);
-    who.onicegatheringstatechange = () => { if (who.iceGatheringState === 'complete') done(); };
-    if (who.iceGatheringState === 'complete') done();
-  });
-  // The other side may only start minutes later, when its player pastes the code. Until then this PC keeps trying, which
-  // also keeps its router open for the answer.
-  function tryAll(who) { for (const candidate of ways(round)) who.addIceCandidate({ candidate, sdpMid: '0' }).catch(() => {}); round++; }
-  function keepTrying(who) { round = 0; tryAll(who); knock = setInterval(() => { if (who === pc) tryAll(who); }, 8000); }
-
-  async function invite() {
-    const who = start();
-    set('making');
+  function knockOn(id, p, ways) {
+    let round = 0;
+    const all = () => { for (const candidate of ways(round)) p.pc.addIceCandidate({ candidate, sdpMid: '0' }).catch(() => {}); round++; };
+    all();
+    p.knock = setInterval(() => { if (peers.get(id) === p) all(); }, 8000);
+  }
+  // The one with the lower id calls, so two PCs never call each other at the same time.
+  async function call(id) {
+    const p = start(id);
     try {
-      await who.setLocalDescription(await who.createOffer());
-      await ready(who);
-      if (who !== pc) return;
-      own = grab(who.localDescription.sdp, 'ice-ufrag');
-      set('invited', await makeCode(who.localDescription.sdp));
-    } catch (e) { if (who === pc) { close(); set('failed', e.message); } }
+      await p.pc.setLocalDescription(await p.pc.createOffer());
+      await ready(p.pc);
+      if (peers.get(id) !== p) return;
+      p.own = grab(p.pc.localDescription.sdp, 'ice-ufrag');
+      meeting.send({ t: 'call', from: me, to: id, code: await makeCode(p.pc.localDescription.sdp) });
+    } catch { if (peers.get(id) === p) drop(id); }
+  }
+  async function answer(id, other) {
+    if (!peers.has(id) && peers.size >= MOST - 1) return;
+    const p = start(id);
+    try {
+      await p.pc.setRemoteDescription({ type: 'offer', sdp: other.sdp('actpass') });
+      await p.pc.setLocalDescription(await p.pc.createAnswer());
+      await ready(p.pc);
+      if (peers.get(id) !== p) return;
+      meeting.send({ t: 'answer', from: me, to: id, code: await makeCode(p.pc.localDescription.sdp, other.name) });
+      knockOn(id, p, other.ways);
+    } catch { if (peers.get(id) === p) drop(id); }
   }
 
-  // Takes an invite or a reply. Throws when the code can't be used, and then nothing changes.
-  async function paste(pasted) {
-    const other = await readCode(pasted);
-    if (other.name === own && pc) throw new Error("That's your own code. Send it to your friend, and paste the one they send you.");
-    if (other.answerTo) {
-      if (state === 'connecting') return;
-      if (state !== 'invited') throw new Error('That is a reply, but there is no open invite here. Click Invite a friend to make a new one.');
-      if (other.answerTo !== own) throw new Error('That is a reply to an older invite. Send your friend the code above.');
-      const who = pc;
-      await who.setRemoteDescription({ type: 'answer', sdp: other.sdp('active') });
-      ways = other.ways;
-      set('connecting');
-      keepTrying(who);
-      limit = setTimeout(() => { if (who === pc && state === 'connecting') { close(); set('failed', "Couldn't connect. Try again with new codes. If it keeps failing, one of your networks blocks direct connections."); } }, CONNECT_IN);
+  async function hear(m) {
+    if (left || !isId(m.from) || m.from === me || (m.to && m.to !== me)) return;
+    if (m.t === 'bye') { known.delete(m.from); drop(m.from); trouble(); return; }
+    if (m.t === 'hi') {
+      const was = known.get(m.from);
+      if (!was && known.size >= 40) return;
+      const first = !was, entered = !was?.in && m.in === true;
+      known.set(m.from, { since: entered ? Date.now() : 0, ...was, at: Date.now(), in: m.in === true });
+      if (entered) known.get(m.from).since = Date.now();
+      if (first || entered) hi(m.from);
+      if (typeof m.name === 'string' && m.name && Number.isSafeInteger(m.nameAt) && m.nameAt > nameAt) { name = m.name.slice(0, 40); nameAt = m.nameAt; onName(name, nameAt); } // the newest name counts
+      look();
       return;
     }
-    const who = start();
-    set('making');
-    try {
-      await who.setRemoteDescription({ type: 'offer', sdp: other.sdp('actpass') });
-      await who.setLocalDescription(await who.createAnswer());
-      await ready(who);
-      if (who !== pc) return;
-      own = grab(who.localDescription.sdp, 'ice-ufrag');
-      ways = other.ways;
-      const reply = await makeCode(who.localDescription.sdp, other.name);
-      if (state !== 'on') set('replied', reply);
-      keepTrying(who);
-    } catch (e) { if (who === pc) { close(); set('failed', e.message); } }
+    if (!inside || (m.t !== 'call' && m.t !== 'answer') || typeof m.code !== 'string') return;
+    let other;
+    try { other = await readCode(m.code); } catch { return; }
+    if (left) return;
+    if (!known.has(m.from)) known.set(m.from, { at: Date.now(), in: true, since: Date.now() });
+    if (m.t === 'call' && !other.answerTo && m.from < me) answer(m.from, other);
+    else if (m.t === 'answer') {
+      const p = peers.get(m.from);
+      if (!p || p.on || !p.own || other.answerTo !== p.own || p.pc.signalingState !== 'have-local-offer') return;
+      try { await p.pc.setRemoteDescription({ type: 'answer', sdp: other.sdp('active') }); knockOn(m.from, p, other.ways); } catch { drop(m.from); }
+    }
   }
+  const trouble = () => onTrouble([...known].filter(([id, k]) => k.in && !peers.get(id)?.on && Date.now() - k.since > 25000).length);
+  // Calls everyone who is there and isn't connected.
+  function look() {
+    if (!inside || left) return;
+    const now = Date.now();
+    for (const [id, k] of known) {
+      const p = peers.get(id);
+      if (p?.on) { k.at = now; continue; }
+      if (p && now - p.since > TRY_FOR) drop(id);
+      if (now - k.at > 50000) { known.delete(id); drop(id); continue; }
+      if (k.in && me < id && !peers.has(id) && peers.size < MOST - 1) call(id);
+    }
+    trouble();
+  }
+  // First only listen, to see if there is still room.
+  function enter() {
+    if (left || inside) return;
+    if ([...known.values()].filter((k) => k.in).length >= MOST) { leave(); onState('full'); return; }
+    inside = true;
+    onState('on');
+    hi();
+    look();
+  }
+  const timers = [setInterval(look, 2000), setInterval(() => hi(), 15000), setInterval(() => { if (!online && Date.now() - startAt > 12000) onState('offline'); }, 2000)];
+  const byeNow = () => { for (const p of peers.values()) if (p.sure.readyState === 'open') p.sure.send('{"type":"bye"}'); meeting?.send({ t: 'bye', from: me }); };
+  function leave() {
+    if (left) return;
+    byeNow();
+    left = true;
+    clearTimeout(settle);
+    timers.forEach(clearInterval);
+    window.removeEventListener('pagehide', byeNow);
+    const old = [...peers.values()], m = meeting;
+    for (const p of old) clearInterval(p.knock);
+    peers.clear();
+    setTimeout(() => { for (const p of old) p.pc.close(); m?.close(); }, 400); // the goodbye needs a moment to get there
+  }
+  window.addEventListener('pagehide', byeNow);
 
-  function send(m, fast = false) {
-    const ch = fast ? quick : sure;
-    if (state !== 'on' || ch?.readyState !== 'open' || ch.bufferedAmount > (fast ? 16000 : 200000)) return;
-    ch.send(JSON.stringify(m));
-  }
-  // Tells the friend, and gives that a moment to get there.
-  function stop() {
-    send({ type: 'bye' });
-    const old = pc;
-    clearInterval(knock);
-    clearTimeout(limit);
-    pc = sure = quick = null;
-    if (old) setTimeout(() => old.close(), 300);
-    set('off');
-  }
-  window.addEventListener('pagehide', () => { send({ type: 'bye' }); });
-  return { invite, paste, send, stop, get state() { return state; }, get code() { return code; }, get connection() { return pc; } };
+  onState('joining');
+  createMeeting(code, {
+    onMessage: (m) => hear(m),
+    onOnline(n) { online = n; if (n && inside && !left) onState('on'); },
+    onOpen() { if (left) return; hi(); if (!settle) settle = setTimeout(enter, 1500); },
+  }).then((m) => { meeting = m; if (left) m.close(); });
+
+  const put = (p, text, fast) => { const ch = fast ? p.quick : p.sure; if (p.on && ch.readyState === 'open' && ch.bufferedAmount <= (fast ? 16000 : 200000)) ch.send(text); };
+  return {
+    leave,
+    rename(next, at) { name = next; nameAt = at; hi(); },
+    send(m, fast = false) { const text = JSON.stringify(m); for (const p of peers.values()) put(p, text, fast); },
+    sendTo(id, m) { const p = peers.get(id); if (p) put(p, JSON.stringify(m), false); },
+    get people() { return [...peers].filter(([, p]) => p.on).map(([id]) => id); },
+  };
 }

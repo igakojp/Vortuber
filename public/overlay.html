@@ -7,21 +7,20 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
   canvas { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; }
-  #friendStage { visibility: hidden; }
+  .friend { visibility: hidden; }
   #msg { position: fixed; left: 12px; bottom: 12px; font: 600 14px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 3px #000; }
 </style>
 </head>
 <body>
-<canvas id="friendStage"></canvas>
 <canvas id="stage"></canvas>
 <div id="msg"></div>
 <script type="module">
   // OBS Browser Source page: just the avatar on a transparent background.
   // It gets the avatar choice and live movement from the VorTuber control page (through the local server).
-  // Optional URL settings: ?user=123  &framing=upper|full  &zoom=1.2  &who=me|friend
+  // Optional URL settings: ?user=123  &framing=upper|full  &zoom=1.2  &who=me or a friend's player number
   import { createStage } from './js/avatar.js';
   import { createLink } from './js/link.js';
-  import { createFriendStage, placesOf } from './js/friend-stage.js';
+  import { createFriendStages, placesOf } from './js/friend-stage.js';
 
   const params = new URLSearchParams(location.search);
   const fixedUser = params.get('user');
@@ -32,29 +31,31 @@
   if (params.get('zoom')) fixedView.zoom = Number(params.get('zoom')) || 1;
   stage.setView(fixedView);
 
-  // ---- The friend's avatar, next to yours or alone ----
+  // ---- Friends' avatars, next to yours or one alone ----
   const who = params.get('who');
-  const friend = createFriendStage(document.getElementById('friendStage'), { transparent: true });
-  let view = { framing: 'full', zoom: 1, lift: 0 }, friendNow = { on: false }, friendTimer = 0;
-  if (who === 'friend') { stage.setRunning(false); document.getElementById('stage').style.visibility = 'hidden'; }
+  const onlyMe = who === 'me', onlyFriend = !!who && !onlyMe;
+  const friends = createFriendStages(document.getElementById('stage'), { transparent: true });
+  let view = { framing: 'full', zoom: 1, lift: 0 }, now = null, friendTimer = 0;
+  if (onlyFriend) { stage.setRunning(false); document.getElementById('stage').style.visibility = 'hidden'; }
+  const shown = () => (!now || onlyMe ? [] : onlyFriend ? now.people.filter((p) => String(p.config.userId) === who).slice(0, 1) : now.together ? now.people : []);
   function place() {
-    const together = friendNow.on && friendNow.together && !who;
-    const { mine, friend: theirs } = placesOf({ ...view, ...fixedView }, friendNow.place || { side: 1, gap: 0, size: 1, lift: 0 }, together);
-    stage.setView(mine);
-    friend.setView(who === 'friend' ? { ...view, ...fixedView, shift: 0 } : theirs);
-    friend.show(who === 'friend' ? friendNow.on : together);
+    const all = { ...view, ...fixedView }, list = shown();
+    if (onlyFriend) { friends.show(list.map((p) => [p.id, { ...all, shift: 0 }])); return; }
+    const places = now && placesOf(all, now.place, list.length);
+    stage.setView(places ? places.mine : { ...all, shift: 0 });
+    friends.show(list.map((p, i) => [p.id, places.friends[i]]));
   }
-  function showFriend(m) {
-    friendNow = m;
+  function showFriends(m) {
+    now = m;
     clearTimeout(friendTimer);
-    if (m.on) friendTimer = setTimeout(showFriend, 8000, { on: false }); // the app is gone
+    if (m) friendTimer = setTimeout(showFriends, 8000, null); // the app is gone
     place();
-    if (!m.on || !m.config) return;
-    friend.handle(m.config);
-    friend.handle({ type: 'expression', id: m.expression });
-    friend.handle({ type: 'glitch', seed: null, ...m.glitch });
+    for (const p of shown()) {
+      friends.handle(p.id, p.config);
+      friends.handle(p.id, { type: 'expression', id: p.expression });
+      friends.handle(p.id, { type: 'glitch', seed: null, ...p.glitch });
+    }
   }
-
 
   let currentUser = null;
   async function showUser(id) {
@@ -80,8 +81,8 @@
   const showGlitch = () => stage.setGlitch(glitchAt, glitchWild);
   const link = createLink((m) => {
     if (m.type === 'pose') stage.setPose(m.pose);
-    else if (m.type === 'friend') friend.handle(m.m);
-    else if (m.type === 'friendstate') showFriend(m);
+    else if (m.type === 'friend') friends.handle(m.id, m.m);
+    else if (m.type === 'friendstate') showFriends(m);
     else if (m.type === 'version') checkVersion(m.id);
     else if (m.type === 'talk') {
       stage.setTalking(m.on);
@@ -100,7 +101,7 @@
       stage.setExpressions(m.expressions || []);
       stage.setKeyboard(m.keyboard);
       stage.setSharp(m.sharp || 0);
-      friend.setSharp(m.sharp || 0);
+      friends.setSharp(m.sharp || 0);
       glitchWild = m.glitchWild ?? 1;
       showGlitch();
       tellSize();
