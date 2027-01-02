@@ -7,7 +7,6 @@ import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
 import { createKeyboard, makeReflections } from './keyboard.js';
 import { createMouse } from './mouse.js';
 import { createGlitch } from './glitch.js';
-import { idlePose } from './idle.js';
 import { createChair } from './chair.js';
 
 const API = '/vortex';
@@ -537,10 +536,6 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     return shoulders.map((sh, i) => {
       const a = arms && arms[i];
       if (!a || !a.on) return null;
-      if (a.straight) { // the whole arm, which stays on its shoulder: a raised one starts lower and further in
-        const d = V(a.d).normalize(), out = Math.hypot(d.x, d.z) * 0.45;
-        return sh.clone().addScaledVector(d, L).add(new THREE.Vector3(i ? -out : out, -out - 0.3 * Math.max(0, d.y), 0));
-      }
       const x = handX(a.rel[0], half, L);
       const g = new THREE.Vector3(midX + x, sh.y + a.rel[1] * L, sh.z + a.rel[2] * L);
       // Keep hands that cross the body in front of it.
@@ -562,13 +557,6 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const half = ((framing === 'upper' ? 4.6 : 8.6) / zoom / 2) * (16 / 9); // not the size of this window, so it's the same everywhere
     return glitch.poseAt(Date.now() - glitch.at, { wild: glitch.wild, armLen: avatar.armLen, half, holdsOn: desk.on });
   }
-
-  // ---- Nobody moves the avatar: it does something by itself ----
-  let idles = { on: false, seed: 0 };
-  let usedAt = -1e15; // when you last moved it, pressed a key or used the mouse
-  let idling = null; // the pose of the animation that is on
-  const stir = () => { usedAt = clockNow(); };
-  function setIdle(on, seed) { idles = { on, seed }; }
 
   // ---- Sitting ----
   const LOWER = 0.2; // sitting, the body is a little lower
@@ -669,7 +657,6 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   }
 
   function pressKey(code, down) {
-    stir();
     // Mice with many side buttons send the keys 1 to =.
     const side = desk.mouseNumbers && desk.mouse && mouse ? parseInt(code, 16) - 2 : -1;
     if (side >= 0 && side < mouse?.sides) return useMouse({ type: 'click', button: `n${side}`, down });
@@ -695,7 +682,6 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
   function useMouse(m) {
     if (!mouse || !desk.on || !desk.mouse) return;
-    if (m.type !== 'mouse' || m.move[0] || m.move[1]) stir();
     const now = performance.now();
     if (m.type !== 'mouse') {
       const hue = m.type === 'click' && !m.down ? 0 : board.hit(...mouse.spot(), now);
@@ -873,11 +859,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     // Higher smoothing = slower follow.
     const calmW = -20 * Math.log(Math.max(0.001, view.smoothing * 0.9));
     broken = glitched();
-    if (tracked) stir();
-    const was = idling;
-    idling = idles.on && !seat.on && !tracked && !glitch ? idlePose(clockNow(), { usedAt, seed: idles.seed, atDesk: desk.on }) : null;
-    if (was && !idling) for (const p of typists) p.seenAt = Math.min(p.seenAt, performance.now() - 301); // back to the keys right away
-    target = broken || tracked || idling;
+    target = broken || tracked;
     const w = glitch ? Math.max(calmW, 24) : calmW; // a glitch is quick, however smooth the rest is
     const t = target;
     const L = avatar.armLen;
@@ -900,7 +882,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     around.updateMatrixWorld(true);
     // Without a camera the avatar types by itself: it looks down at the keys and moves along a little.
     const now = performance.now();
-    const alone = desk.on && board && (!t || idling);
+    const alone = desk.on && board && !t;
     const slow = 1 - Math.exp(-dt * 4);
     const lastTap = Math.max(typists[0].at, typists[1].at);
     live.busy = lerp(live.busy, alone && now - lastTap < 1200 ? 1 : 0, slow);
@@ -912,7 +894,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     follow('hRoll', t ? t.head.roll : 0);
 
     // Signs of life while there is no camera to follow: it breathes, looks around a little and nods along while talking.
-    live.free = lerp(live.free, t && !idling ? 0 : 1, slow);
+    live.free = lerp(live.free, t ? 0 : 1, slow);
     live.talk = lerp(live.talk, talking ? 1 : 0, 1 - Math.exp(-dt * 8));
     const clock = (clockNow() % 1e8) / 1000; // the same in the preview, in OBS and at friends
     const breath = Math.sin(clock * 1.7) * live.free;
@@ -996,5 +978,5 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   resize();
   requestAnimationFrame(loop);
 
-  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setGlitch, setIdle, setSeat, setKeyboard, pressKey, useMouse, setRunning, setClock: (by) => { clockBy = by; }, setMaxFps: (n) => { maxFps = n; }, resize, setSharp, capture, perPixel: () => seen / (canvas.clientHeight || 1), get loaded() { return !!avatar; } };
+  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setGlitch, setSeat, setKeyboard, pressKey, useMouse, setRunning, setClock: (by) => { clockBy = by; }, setMaxFps: (n) => { maxFps = n; }, resize, setSharp, capture, perPixel: () => seen / (canvas.clientHeight || 1), get loaded() { return !!avatar; } };
 }

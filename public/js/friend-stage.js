@@ -79,7 +79,6 @@ function createFriendStage(canvas, how, onProblem = () => {}) {
         stage.setTalkFace(m.talkFace);
         stage.setExpressions(m.expressions);
         stage.setKeyboard(m.keyboard);
-        stage.setIdle(m.idle, m.userId || 0);
         stage.setSeat(m.chair);
         showGlitch();
         if (m.userId !== user || (m.outfit ? JSON.stringify(m.outfit) : '') !== worn) load(m.userId, m.outfit);

@@ -3,7 +3,7 @@
 // When it started decides everything, so the app, OBS and recordings show the same glitch, and every start is a new one.
 
 // Random numbers from 0 to 1 that are always the same for the same seed.
-export function random(seed) {
+function random(seed) {
   let a = (seed ^ Math.floor(seed / 4294967296)) | 0;
   return () => {
     a = (a + 0x6d2b79f5) | 0;

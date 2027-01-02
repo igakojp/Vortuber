@@ -56,11 +56,9 @@ You can also pick a face for while you talk. Without one, the expression keeps i
 
 Other programs still get the keys too, so pick ones they don't use.
 
-## Sitting and idle animations
+## Sitting
 
 In **Movement**, turn on **Sit down** and pick a chair and its color. Click **Set a shortcut** to sit down and stand up from any window. VorTuber remembers it for the next time.
-
-When the camera doesn't see you and you don't type or use the mouse for a few seconds, the avatar does something by itself: it stretches, waves, looks around, dances, nods off and so on. Each of them comes in several versions, so it hardly repeats itself. It stops as soon as you're back, and it doesn't do this while it sits. Behind the keyboard it only does the ones that fit there. VorTuber only notices keys and the mouse while **Keyboard** is on. Turn off **Idle animations** in **Movement** if you don't want them.
 
 ## Glitch
 

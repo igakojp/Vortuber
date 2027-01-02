@@ -41,7 +41,7 @@ const outfit = all({ body_type: one('male', 'female'), body_colors: color6, shir
 
 const CHECKS = {
   config: all({
-    userId: itemId, outfit: (v) => (v && typeof v === 'object' ? outfit(v) : null), name: text(40), smoothing: number(0, 1, 0.24), home: all({ framing: one('full', 'upper'), zoom: number(0.5, 2.5, 1) }), talkFace: itemId, glitchWild: number(0.3, 1.5, 1), keyboard, idle: yes, chair: all({ type: one('gaming', 'stool', 'none'), color: color('#7c4dd6') }),
+    userId: itemId, outfit: (v) => (v && typeof v === 'object' ? outfit(v) : null), name: text(40), smoothing: number(0, 1, 0.24), home: all({ framing: one('full', 'upper'), zoom: number(0.5, 2.5, 1) }), talkFace: itemId, glitchWild: number(0.3, 1.5, 1), keyboard, chair: all({ type: one('gaming', 'stool', 'none'), color: color('#7c4dd6') }),
     expressions: (v) => (Array.isArray(v) ? v : []).slice(0, 40).map(all({ id: text(60), face: itemId, talk: itemId })).filter((x) => x.id && x.face != null),
   }),
   pose: all({ n: number(0, 1e12, 0), pose: (v) => (v ? poseShape(v) : null) }),

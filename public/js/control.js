@@ -16,7 +16,7 @@ const defaults = {
   userId: 1, cameraId: '', mirror: true, model: 'auto', trackArms: true,
   reach: 1, depth: 1, follow: 0.6, bodyMove: 1, legs: true, smoothing: 0.4, twist: false,
   framing: 'full', zoom: 1, lift: 0, across: 0,
-  idle: true, sitting: false, sitKeys: null, chair: 'gaming', chairColor: '#7c4dd6',
+  sitting: false, sitKeys: null, chair: 'gaming', chairColor: '#7c4dd6',
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
   keyForm: 'full', keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
   keyLights: true, keyMouseLights: true, keyMouseEffect: 'same',
@@ -51,6 +51,7 @@ if (!S.v4) { if (S.model === 'heavy') S.model = 'auto'; S.v4 = true; } // Automa
 if (!S.v3) { S.twist = false; S.v3 = true; } // arms follow the arm line now, so the wrist twist starts off
 delete S.trackHands; // became trackArms
 delete S.trackFace;
+delete S.idle; // the idle animations are gone
 if (S.keyRainbow) S.keyEffect = 'rainbow'; // it used to be a tick box
 delete S.keyRainbow;
 if (S.keyEffect === 'off') { S.keyEffect = 'still'; S.keyLights = S.keyMouseLights = false; } // it used to be an effect
@@ -100,7 +101,7 @@ const keyboardOf = () => ({
   mouseNumbers: S.mouseNumbers && !S.keyHide, // hidden keys are swapped for others
   caseColor: S.keyCase, keyColor: S.keyCaps, sideColor: S.keySides, enterColor: S.keyEnter,
 });
-function sendConfig() { link.send({ type: 'config', userId: S.userId, outfit: myOutfit, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize), glitchWild: S.glitchWild, idle: S.idle, chair: chairOf() }); }
+function sendConfig() { link.send({ type: 'config', userId: S.userId, outfit: myOutfit, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize), glitchWild: S.glitchWild, chair: chairOf() }); }
 const chairOf = () => ({ type: S.chair, color: S.chairColor });
 const expressionsOf = () => S.expressions.map(({ id, face, talk }) => ({ id, face, talk }));
 function applyView() { friends?.place(); stage.setView(friends ? friends.myView(viewOf()) : viewOf()); sendConfig(); }
@@ -115,7 +116,6 @@ async function loadUser(id, name) {
     myOutfit = tidyOutfit(await stage.loadUser(id));
     if (Number(id) !== S.userId || name) S.userName = name || '';
     S.userId = Number(id);
-    showIdle();
     save();
     sendConfig();
     $('userMsg').textContent = `Showing ${name ? `${name} (#${id})` : `user #${id}`}.`;
@@ -1069,9 +1069,6 @@ $('sitNoKeys').onclick = () => { faces.stopRecording(); S.sitKeys = null; save()
 bindValue('chair', () => { showSit(); sendConfig(); });
 bindValue('chairColor', () => { showSit(); sendConfig(); });
 showSit();
-const showIdle = () => stage.setIdle(S.idle, S.userId || 0);
-bindCheck('idle', () => { showIdle(); sendConfig(); });
-showIdle();
 
 const faces = createExpressions({
   list: S.expressions,
@@ -1117,7 +1114,7 @@ friends = createFriends({
   save,
   tell,
   obsUrl,
-  getConfig: () => ({ userId: S.userId, outfit: myOutfit, name: S.userName || '', smoothing: viewOf().smoothing, home: viewOf().home, talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), glitchWild: S.glitchWild, idle: S.idle, chair: chairOf() }),
+  getConfig: () => ({ userId: S.userId, outfit: myOutfit, name: S.userName || '', smoothing: viewOf().smoothing, home: viewOf().home, talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), glitchWild: S.glitchWild, chair: chairOf() }),
   getView: viewOf,
   onPlace: () => { if (friends) stage.setView(friends.myView(viewOf())); },
 });

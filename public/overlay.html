@@ -112,7 +112,6 @@
       stage.setTalkFace(m.talkFace ?? null);
       stage.setExpressions(m.expressions || []);
       stage.setKeyboard(m.keyboard);
-      stage.setIdle(m.idle === true, Number(fixedUser || m.userId) || 0);
       stage.setSeat(m.chair);
       stage.setSharp(m.sharp || 0);
       friends.setSharp(m.sharp || 0);
