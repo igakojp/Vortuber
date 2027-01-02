@@ -157,6 +157,10 @@ When it opens, the desktop app asks GitHub if there is a new version. It sends n
 
 You need [Node.js](https://nodejs.org) 18 or newer for this. Run `desktop\build.ps1` in PowerShell. It makes `dist\VorTuber-Setup.exe`. Changes to the pages, the server or `desktop\app.js` don't need a new .exe: push them to `main` and everyone gets them the next time they open VorTuber.
 
+## Support VorTuber
+
+VorTuber is free. If you like it, you can [buy me a coffee](https://buymeacoffee.com/igakojp). It's optional and doesn't unlock anything.
+
 ## Credits
 
 3D by three.js (MIT). Desktop app by Electron (MIT). Tracking by MediaPipe (Apache 2.0). Avatars, clothes and faces come from Vortex.
