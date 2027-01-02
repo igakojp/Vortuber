@@ -16,7 +16,7 @@ if ($Version) {
 $app = Join-Path $work 'vortuber'
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 New-Item -ItemType Directory "$app\desktop" | Out-Null
-Copy-Item "$root\server.js", "$root\keys.ps1" $app
+Copy-Item "$root\server.js", "$root\*.ps1" $app
 Copy-Item "$root\public" $app -Recurse
 Copy-Item "$PSScriptRoot\app.js", "$PSScriptRoot\icon.png" "$app\desktop"
 # The newest commit on GitHub this copy is based on. The .exe updates as soon as there is another one.

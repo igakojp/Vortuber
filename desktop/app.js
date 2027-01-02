@@ -152,13 +152,13 @@ async function start({ dir, data, newest = askGitHub }) {
   const show = () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (Date.now() - checkedAt > 30000) check(); };
   const restart = () => { app.relaunch(); app.quit(); };
   // VorTuber.exe was opened while it already runs, often only in the tray. That gets a new version too, unless the
-  // camera or the mic is on: then you may be live, so it only tells you about it.
+  // camera, the mic or a VR headset is on: then you may be live, so it only tells you about it.
   const openAgain = async () => {
     checkedAt = Date.now();
     show();
     await check();
     if (news.state !== 'new' || quitting) return;
-    const busy = await win.webContents.executeJavaScript("['camToggle', 'micToggle'].some((id) => document.getElementById(id).getAttribute('aria-pressed') === 'true')").catch(() => true);
+    const busy = await win.webContents.executeJavaScript("['camToggle', 'micToggle'].some((id) => document.getElementById(id).getAttribute('aria-pressed') === 'true') || !!document.querySelector('#vrToggle.live')").catch(() => true);
     if (!busy) restart();
   };
   const tray = new Tray(icon.resize({ width: 32, height: 32, quality: 'best' }));

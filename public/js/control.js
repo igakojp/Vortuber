@@ -3,6 +3,7 @@ import { createStage, searchUsers } from './avatar.js';
 import { drawKeyboard, EFFECT_USES } from './keyboard.js';
 import { drawMouse, mouseParts, MOUSE_TYPES } from './mouse.js';
 import { createTracker, SKELETON, HAND_LINES } from './tracker.js';
+import { createVr } from './vr.js';
 import { createLink } from './link.js';
 import { startVoice } from './voice.js';
 import { createExpressions } from './expressions.js';
@@ -17,6 +18,7 @@ const defaults = {
   keyForm: 'full', keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
   keyLights: true, keyMouseLights: true, keyMouseEffect: 'same',
   keyMouse: true, keyMouseArea: 'all', keyMouseLeft: false, keyMouseArm: 'type', keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
+  vr: false, vrTurn: false, vrHideKeys: true,
   mouseType: 'gaming', mouseSize: 1, mouseLong: 1, mouseWide: 1, mouseTall: 1,
   mouseSides: '2', mouseBoth: false, mouseTop: '0', mouseFront: '0', mouseNumbers: false, mouseHoles: false, mouseGrip: false, mouseCable: false,
   mouseMatch: true, mouseBody: '#1d1e20', mouseMain: '#1d1e20', mouseSide: '#2c2e31', mouseWheel: '#19191b', mouseBall: '#b3262b',
@@ -51,18 +53,23 @@ const link = createLink((m) => {
   if (m.type === 'key') stage.pressKey(m.code, m.down);
   else if (m.type === 'mouse' || m.type === 'click' || m.type === 'wheel') stage.useMouse(m);
   else if (m.type === 'keys') showKeys(m.state, m.message);
+  else if (m.type === 'vr') showVr(m.state, m.message);
+  else if (m.type === 'vrplace') moveVr(m.devices);
   else if (m.type === 'expression') { stage.setExpression(m.id); faces.show(m.id); }
 });
 link.onStatus((ok) => {
   $('linkStatus').textContent = ok ? 'Connected' : 'VorTuber is not running';
   $('linkStatus').classList.toggle('ok', ok);
-  if (ok) { sendConfig(); askKeys(); }
+  if (ok) { sendConfig(); askKeys(); askVr(); }
 });
 
 const viewOf = () => ({ framing: S.framing, zoom: S.zoom, lift: S.lift, smoothing: S.smoothing * 0.6 });
 const mouseEffect = () => (S.keyMouseEffect === 'same' ? S.keyEffect : S.keyMouseEffect);
+// With the headset on, both hands hold controllers, so the keyboard and the mouse make room.
+let vrLive = false;
+const keysShown = () => S.keys && !(vrLive && S.vrHideKeys);
 const keyboardOf = () => ({
-  on: S.keys, size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage,
+  on: keysShown(), size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage,
   effect: S.keyLights ? S.keyEffect : 'off', mouseEffect: S.keyMouseLights ? mouseEffect() : 'off', color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
   mouse: S.keyMouse, mouseArea: S.keyMouseArea, mouseLeft: S.keyMouseLeft, mouseArm: S.keyMouseArm,
   mouseBuild: { type: S.mouseType, size: S.mouseSize, long: S.mouseLong, wide: S.mouseWide, tall: S.mouseTall, sides: S.mouseSides, both: S.mouseBoth, top: S.mouseTop, front: S.mouseFront,
@@ -224,13 +231,13 @@ for (const ev of ['pointerup', 'pointercancel']) $('stage').addEventListener(ev,
 let recording = false; // a shortcut is being set, so none of them should go off
 function askKeys() {
   const shortcuts = S.expressions.filter((x) => x.keys).map((x) => ({ id: x.id, mods: x.keys.mods, code: x.keys.code }));
-  link.send({ type: 'keys', on: S.keys, hide: S.keyHide, mouse: S.keyMouse, shortcuts, pause: recording });
+  link.send({ type: 'keys', on: keysShown(), hide: S.keyHide, mouse: S.keyMouse, shortcuts, pause: recording });
 }
 function applyKeyboard() { syncEffect(); syncThemes(); syncMouse(); stage.setKeyboard(keyboardOf()); sendConfig(); }
 function showKeys(state, message = '') {
-  const real = S.keys ? state : 'off';
+  const real = S.keys ? state : 'off', away = S.keys && !keysShown();
   $('keyToggle').setAttribute('aria-pressed', String(S.keys));
-  $('keyState').textContent = { on: 'On', starting: 'Starting…', error: 'Problem' }[real] || 'Off';
+  $('keyState').textContent = away ? 'Hidden in VR' : { on: 'On', starting: 'Starting…', error: 'Problem' }[real] || 'Off';
   $('keyMsg').classList.toggle('bad', real === 'error');
   $('keyMsg').textContent = real === 'error' ? message : '';
   $('keyOffNote').hidden = $('mouseOffNote').hidden = S.keys;
@@ -471,8 +478,7 @@ function stopCamera() {
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
   video.srcObject = null;
-  stage.setPose(null);
-  link.send({ type: 'pose', pose: null });
+  if (!vrLive) { stage.setPose(null); link.send({ type: 'pose', pose: null }); }
   $('fps').textContent = '';
   const ctx = $('overlay').getContext('2d');
   ctx.clearRect(0, 0, $('overlay').width, $('overlay').height);
@@ -556,6 +562,7 @@ async function startCamera() {
 }
 
 function pushTracker() {
+  pushVr();
   if (!tracker) return;
   Object.assign(tracker.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, arms: S.trackArms, follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, smoothing: S.smoothing });
 }
@@ -601,9 +608,9 @@ async function tick() {
   const r = await tracker.detect(video);
   if (run !== camRun || !running) return; // stopped meanwhile
   const pose = r ? r.pose : null;
-  stage.setPose(pose);
+  if (!vrLive) stage.setPose(pose);
   const now = performance.now();
-  if (now - lastSent > 30) {
+  if (!vrLive && now - lastSent > 30) {
     lastSent = now;
     link.send({ type: 'pose', pose: pose && { body: pose.body, head: pose.head, arms: pose.arms, crossed: pose.crossed, legs: pose.legs } });
   }
@@ -662,6 +669,75 @@ function drawSkeleton(r) {
 }
 
 $('camToggle').onclick = () => { if ($('camToggle').getAttribute('aria-pressed') === 'true') { stopCamera(); $('camMsg').textContent = ''; } else startCamera(); };
+
+// ---------- VR: the headset, controllers and trackers move the avatar instead of the camera ----------
+const vr = createVr();
+let vrAt = 0; // when the last places came in
+let vrSentAt = 0;
+let vrState = 'off';
+const VR_STATES = { starting: 'Starting…', none: 'No SteamVR', waiting: 'Waiting', headset: 'No headset', error: 'Problem' };
+const VR_NOTES = {
+  none: "SteamVR isn't installed on this PC. Get it for free on Steam, then connect your headset.",
+  waiting: 'Start SteamVR and put your headset on.',
+  headset: "SteamVR can't find your headset. Check that it's connected and turned on.",
+};
+function askVr() { link.send({ type: 'vr', on: S.vr }); }
+function showVr(state, message = '') {
+  const before = vrState;
+  vrState = S.vr ? state : 'off';
+  if (vrState !== 'on') setVrLive(false);
+  if (before === 'on' && vrState !== 'on') vr.forget();
+  showVrState();
+  $('vrMsg').classList.toggle('bad', vrState === 'error');
+  $('vrMsg').textContent = vrState === 'error' ? message : VR_NOTES[vrState] || '';
+}
+function showVrState() {
+  $('vrToggle').setAttribute('aria-pressed', String(S.vr));
+  $('vrToggle').classList.toggle('live', vrLive);
+  $('vrState').textContent = vrState === 'on' ? (vrLive ? 'On' : 'Headset is off') : VR_STATES[vrState] || 'Off';
+  $('vrSeen').textContent = vrState !== 'on' ? 'VR is off. Turn it on under the avatar.' : vrLive ? `${vr.seen()}.` : 'Put your headset on.';
+  if (S.vr && vrState !== 'on') $('vrSeen').textContent = VR_NOTES[vrState] || VR_STATES[vrState] || '';
+  $('vrCalibrate').disabled = !vrLive;
+}
+function setVrLive(on) {
+  if (on === vrLive) return;
+  vrLive = on;
+  if (!on) { stage.setPose(null); link.send({ type: 'pose', pose: null }); } // the camera goes on from here if it's on
+  showVrState();
+  askKeys();
+  showKeys(S.keys ? 'starting' : 'off');
+  applyKeyboard();
+}
+function pushVr() { Object.assign(vr.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, arms: S.trackArms, follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, turn: S.vrTurn }); }
+function moveVr(devices) {
+  if (!S.vr) return;
+  const now = performance.now();
+  const pose = vr.solve(devices, now);
+  vrAt = now;
+  setVrLive(!!pose);
+  if (!pose) return;
+  stage.setPose(pose);
+  if (now - vrSentAt < 14) return;
+  vrSentAt = now;
+  link.send({ type: 'pose', pose });
+}
+// Shows what is in use, and lets go when nothing comes in any more.
+setInterval(() => { if (vrLive && performance.now() - vrAt > 1500) setVrLive(false); if (S.vr) showVrState(); }, 1000);
+$('vrToggle').onclick = () => { S.vr = !S.vr; save(); pushVr(); showVr(S.vr ? 'starting' : 'off'); askVr(); };
+bindCheck('vrTurn', pushVr);
+bindCheck('vrHideKeys', () => { askKeys(); showKeys(S.keys ? 'starting' : 'off'); applyKeyboard(); });
+$('vrCalibrate').onclick = async () => {
+  const box = $('count');
+  $('vrCalibrate').disabled = true;
+  box.hidden = false;
+  for (const n of [5, 4, 3, 2, 1]) { box.textContent = `Stand up straight and look ahead, arms down… ${n}`; await new Promise((r) => setTimeout(r, 1000)); }
+  box.textContent = vrLive && vr.calibrate() ? 'Done!' : "Can't find your headset. Put it on and try again.";
+  await new Promise((r) => setTimeout(r, 1500));
+  box.hidden = true;
+  showVrState();
+};
+pushVr();
+showVr(S.vr ? 'starting' : 'off');
 
 // Counts down first, so there is time to sit back and look at the camera.
 $('calibrate').onclick = async () => {

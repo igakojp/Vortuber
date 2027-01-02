@@ -4,6 +4,7 @@
 //  - Downloads the MediaPipe tracking models once and serves them from ./cache (/mp/...)
 //  - Relays live tracking data from the control page to every OBS overlay over a WebSocket at /ws
 //  - Reads the keys and the mouse for the avatar's keyboard and the expression shortcuts while those are used (keys.ps1)
+//  - Reads where the VR headset, controllers and trackers are while a control page uses VR (vr.ps1)
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -303,6 +304,78 @@ function dropUser(socket) {
   if (!someUser((u) => u.on)) releaseKeys();
 }
 
+// ---------- VR: only read while a control page has it turned on. It goes to that page, not to OBS ----------
+const vrUsers = new Set();
+const vrNames = new Map(); // device number -> { kind, hand, used, type }
+let vrReader = null;
+let vrStatus = { state: 'off' };
+let vrAgain = null;
+const tellVr = (message) => { const data = frame(JSON.stringify(message)); for (const c of vrUsers) if (!c.destroyed && c.writableLength < 65536) c.write(data); };
+
+function setVrStatus(state, message) {
+  vrStatus = { state, message };
+  tellVr({ type: 'vr', ...vrStatus });
+}
+
+function readVr(line) {
+  const [kind, ...v] = line.split(' ');
+  if (kind === 's') return setVrStatus(v[0]);
+  if (kind === 'n') { vrNames.set(Number(v[0]), { kind: Number(v[1]), hand: Number(v[2]), used: v[3] === '1', type: v[4] || '-' }); return; }
+  const n = v.map(Number);
+  if (kind !== 'f' || n.length % 8 || !n.every(Number.isFinite)) return;
+  const devices = [];
+  for (let i = 0; i < n.length; i += 8) {
+    const name = vrNames.get(n[i]);
+    if (name) devices.push({ id: n[i], ...name, p: n.slice(i + 1, i + 4).map((x) => x / 1000), q: n.slice(i + 4, i + 8).map((x) => x / 10000) });
+  }
+  tellVr({ type: 'vrplace', devices });
+}
+
+function startVr() {
+  if (vrReader) return;
+  if (process.platform !== 'win32') return setVrStatus('error', 'VR only works on Windows.');
+  if (vrStatus.state !== 'error') setVrStatus('starting');
+  const run = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'vr.ps1'), String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  vrReader = run;
+  const startedAt = Date.now();
+  let rest = '';
+  let problem = '';
+  run.stdout.on('data', (chunk) => {
+    if (run !== vrReader) return;
+    const lines = (rest + chunk).split(/\r?\n/);
+    rest = lines.pop();
+    lines.forEach(readVr);
+  });
+  run.stderr.on('data', (chunk) => { problem = (problem + chunk).slice(-500); });
+  const ended = (why) => {
+    if (run !== vrReader) return; // turned off on purpose
+    vrReader = null;
+    vrNames.clear();
+    // SteamVR can take it along when it closes, so start it again.
+    if (Date.now() - startedAt > 10000 && vrUsers.size) return startVr();
+    setVrStatus('error', `Couldn't use SteamVR. ${why || problem}`.trim());
+    clearTimeout(vrAgain);
+    vrAgain = setTimeout(() => { if (vrUsers.size) startVr(); }, 10000); // nobody can click with a headset on
+  };
+  run.on('error', (err) => ended(err.message));
+  run.on('close', () => ended(''));
+}
+
+function dropVrUser(socket) {
+  if (!vrUsers.delete(socket) || vrUsers.size) return;
+  const run = vrReader;
+  vrReader = null;
+  vrNames.clear();
+  vrStatus = { state: 'off' };
+  if (run) run.kill();
+}
+
+function vrRequest(socket, m) {
+  if (!m.on) return dropVrUser(socket);
+  vrUsers.add(socket);
+  if (vrReader) setVrStatus(vrStatus.state, vrStatus.message); else startVr();
+}
+
 // Only VorTuber's own pages may connect. Otherwise any website you visit could listen in.
 const OWN_PAGES = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
 
@@ -345,13 +418,14 @@ server.on('upgrade', (req, socket) => {
         const text = Buffer.concat(parts).toString();
         parts = [];
         if (text.startsWith('{"type":"keys"')) { try { keyRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } continue; }
+        if (text.startsWith('{"type":"vr"')) { try { vrRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"expression"')) { try { setExpression(JSON.parse(text).id); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"config"')) lastConfig = text;
         broadcast(socket, text);
       }
     }
   });
-  const drop = () => { clients.delete(socket); dropUser(socket); };
+  const drop = () => { clients.delete(socket); dropUser(socket); dropVrUser(socket); };
   socket.on('close', drop);
   socket.on('error', drop);
 });

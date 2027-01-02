@@ -144,6 +144,8 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
+  const around = new THREE.Group(); // turns the whole avatar, for VR
+  scene.add(around);
   const reflections = makeReflections(renderer);
   scene.environment = reflections;
   scene.add(new THREE.HemisphereLight(0xffffff, 0xa9adb8, 1.3));
@@ -175,7 +177,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   // Live (smoothed) pose and the latest target pose.
   const restArm = () => ({ on: false, rel: null, d: new THREE.Vector3(0, -1, 0), s: new THREE.Vector3(0, 0, 1), speed: { rel: {}, d: {}, s: {} } });
   let target = null;
-  const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], legsTo: [new THREE.Quaternion(), new THREE.Quaternion()], swing: 0, swingSpeed: 0, talk: 0, free: 1, hYaw: 0, hPitch: 0, hRoll: 0, busy: 0, glance: 0, look: 0, tap: 0, arms: [restArm(), restArm()] };
+  const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], legsTo: [new THREE.Quaternion(), new THREE.Quaternion()], up0: 0, up1: 0, turn: 0, swing: 0, swingSpeed: 0, talk: 0, free: 1, hYaw: 0, hPitch: 0, hRoll: 0, busy: 0, glance: 0, look: 0, tap: 0, arms: [restArm(), restArm()] };
   const speed = {}; // of the values in live
 
   function resize() {
@@ -383,7 +385,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const hip = torsoBox ? torsoBox.getCenter(new THREE.Vector3()).setY(torsoBox.min.y) : new THREE.Vector3(0, 2, 0);
     const legs = ['rleg', 'lleg'].filter((k) => bones[k] && boxes.get(bones[k])).map((k) => {
       const box = boxes.get(bones[k]);
-      return { key: k, top: box.getCenter(new THREE.Vector3()).setY(box.max.y) };
+      return { key: k, top: box.getCenter(new THREE.Vector3()).setY(box.max.y), long: box.max.y - box.min.y };
     }).sort((a, b) => a.top.x - b.top.x); // [screen-left, screen-right]
 
     // How far forward a hand must be to pass in front of the body, and where the head ends.
@@ -391,8 +393,8 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const front = (Math.max(size(bones.torso).z, size(bones.head).z) + armWidth) / 2;
     const headTop = bones.head && boxes.get(bones.head) ? boxes.get(bones.head).max.y : Infinity;
 
-    if (avatar) scene.remove(avatar.group);
-    scene.add(group);
+    if (avatar) around.remove(avatar.group);
+    around.add(group);
     avatar = { group, bones, rest, armLen, armWidth, front, headTop, worn, sides, hip, legs, type, headMats, face };
     showFace();
     live.arms = [restArm(), restArm()];
@@ -451,7 +453,10 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
         : pelvis;
       live.legsTo[i].slerp(goal, k); // twice, so that they start and stop gently
       live.legs[i].slerp(live.legsTo[i], k);
-      placeBone(leg.key, leg.top, ground.clone().add(leg.top.clone().sub(hip).applyQuaternion(pelvis)), live.legs[i]);
+      // Legs don't bend. In VR they slide up into the body instead, so that the feet end up in the right place.
+      const top = ground.clone().add(leg.top.clone().sub(hip).applyQuaternion(pelvis));
+      top.addScaledVector(DOWN.clone().applyQuaternion(live.legs[i]), -live[`up${i}`] * leg.long);
+      placeBone(leg.key, leg.top, top, live.legs[i]);
     });
   }
   // Vortex bodies are much wider than people. Between the shoulders, stretch the movement so the middle of
@@ -788,6 +793,14 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     follow('pitch', t ? t.body.pitch || 0 : live.busy * 0.05);
     follow('roll', t ? t.body.roll : live.busy * (typists[0].at > typists[1].at ? 0.02 : -0.02));
     follow('yaw', t ? t.body.yaw : 0);
+    for (const i of [0, 1]) follow(`up${i}`, (t && t.legs && t.legs[i] && t.legs[i].up) || 0);
+    // After turning around a few times, it takes the short way back.
+    const turnTo = t && t.turn && !desk.on ? t.turn : 0;
+    if (Math.abs(live.turn - turnTo) > Math.PI * 1.5) live.turn -= Math.round((live.turn - turnTo) / (2 * Math.PI)) * 2 * Math.PI;
+    follow('turn', turnTo);
+    around.rotation.y = 0; // everything below is worked out as if it faces the viewers
+    around.position.set(0, 0, 0);
+    around.updateMatrixWorld(true);
     // Without a camera the avatar types by itself: it looks down at the keys and moves along a little.
     const now = performance.now();
     const alone = desk.on && board && !t;
@@ -856,7 +869,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       a.s.normalize();
       placeArm(side, shoulderNow.add(a.rel), a.d, a.s);
     });
-    avatar.group.updateMatrixWorld(true);
+    around.rotation.y = live.turn; // around its own middle
+    around.position.set(live.bodyX * (1 - Math.cos(live.turn)), 0, live.bodyX * Math.sin(live.turn));
+    around.updateMatrixWorld(true);
 
     const colors = desk.on && board ? board.spill() : null;
     spills.forEach((light, i) => { light.intensity = colors ? 1.2 : 0; if (colors) light.color.copy(colors[i]); });

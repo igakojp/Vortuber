@@ -1,10 +1,10 @@
 # VorTuber
 
-Move a Vortex avatar with your webcam and show it in OBS with no background.
+Move a Vortex avatar with your webcam or your VR headset and show it in OBS with no background.
 
 **[Download VorTuber for Windows](https://github.com/igakojp/Vortuber/releases/latest/download/VorTuber-Setup.exe)**
 
-You need a 64-bit Windows PC, a webcam and [OBS](https://obsproject.com). A microphone is optional.
+You need a 64-bit Windows PC, a webcam or a VR headset, and [OBS](https://obsproject.com). A microphone is optional.
 
 ## Setup
 
@@ -70,6 +70,20 @@ In the **Mouse** tab you can pick from 12 types, such as ergonomic, honeycomb, v
 
 Windows only reports two side buttons. If your mouse has more and they type 1, 2, 3 and so on, turn on **Number keys press the side buttons**.
 
+## VR
+
+VorTuber can follow a VR headset, controllers and body trackers through [SteamVR](https://store.steampowered.com/app/250820/SteamVR/). That works with headsets that run on SteamVR, including a Quest that is connected to the PC with Steam Link, Link or Virtual Desktop.
+
+1. Start SteamVR and click **VR** under the avatar.
+2. Put your headset on. The avatar follows you as soon as you wear it, also while you play.
+3. In **Movement**, click **Calibrate VR**. Stand up straight with your arms down and look at where the viewers should be until it says **Done!**
+
+A headset and two controllers move the head, body and arms. For full body, add trackers, such as Vive, Tundra or SlimeVR ones, on your hips and feet. Chest, elbow and knee trackers work too. Give each tracker its role in SteamVR, under **Manage Trackers**. VorTuber guesses the ones without a role from where they are when you calibrate.
+
+- While you wear the headset, it takes over from the camera. Take it off and the camera goes on, if it's on.
+- The keyboard and mouse hide in VR, because you hold controllers. Turn off **Hide the keyboard and mouse in VR** in **Movement** to keep them.
+- The avatar keeps facing the viewers when you turn. With **Turn all the way around with me** it shows its back when you do.
+
 ## OBS
 
 The link for OBS is `http://localhost:7420/overlay.html`. Keep VorTuber running while you stream. Its window can be closed. When VorTuber updates, the page in OBS gets the new version by itself.
@@ -85,6 +99,8 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 ## If something is off
 
 - **Camera is busy:** most webcams only work in one app at a time. Remove the webcam from OBS or pick another one.
+- **VR says Waiting:** start SteamVR. VorTuber never starts it by itself.
+- **The body is crooked or the wrong leg moves in VR:** check the roles of your trackers in SteamVR, then click **Calibrate VR** again.
 - **Mic stops working:** VorTuber tries to connect again every 10 seconds. If that doesn't work for 2 minutes, it turns the mic off. Plug it back in and click **Mic**.
 - **Face changes when you're quiet:** raise the mic trigger in **Voice**.
 - **Avatar leans when you sit normally:** click **Calibrate** again, or lower **Lean, turn and bounce** in **Movement**.
@@ -95,6 +111,7 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 Your camera and mic are only used on your PC. OBS gets the movement, never the picture or the sound.
 The camera box only shows lines, unless you hold **Hold to show me**.
 The mouse is only read while **Keyboard** is on. Key presses are read while it's on or an expression has a shortcut, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC and are never saved.
+Your headset, controllers and trackers are only read while **VR** is on.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.
 

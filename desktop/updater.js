@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 
 // The parts of the project that the app runs. Anything else in the repo is left alone.
-const OURS = /^(server\.js|keys\.ps1|public\/.+|desktop\/(app\.js|icon\.png))$/;
+const OURS = /^(server\.js|[\w-]+\.ps1|public\/.+|desktop\/(app\.js|icon\.png))$/;
 const NEEDED = ['server.js', 'desktop/app.js', 'public/index.html', 'public/overlay.html'];
 
 // The same checksum GitHub lists for a file.
