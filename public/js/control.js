@@ -1,6 +1,7 @@
 // VorTuber control page: pick an avatar and a camera, track the body, and drive the preview + OBS overlays.
 import { createStage, searchUsers, fetchOutfit, tidyOutfit } from './avatar.js';
-import { drawKeyboard, EFFECT_USES } from './keyboard.js';
+import { drawKeyboard, keyName, EFFECT_USES, PAD_KEYS } from './keyboard.js';
+import { scanOf } from './shortcut.js';
 import { drawMouse, mouseParts, MOUSE_TYPES } from './mouse.js';
 import { createTracker, SKELETON, HAND_LINES } from './tracker.js';
 import { createVr } from './vr.js';
@@ -18,7 +19,7 @@ const defaults = {
   framing: 'full', zoom: 1, lift: 0, across: 0,
   sitting: false, sitKeys: null, chair: 'gaming', chairColor: '#7c4dd6',
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
-  keyForm: 'full', keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
+  keyForm: 'full', keyPad: PAD_KEYS, keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
   keyLights: true, keyMouseLights: true, keyMouseEffect: 'same',
   keyMouse: true, keyMouseArea: 'all', keyMouseLeft: false, keyMouseArm: 'type', keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
   vr: false, vrTurn: false,
@@ -94,7 +95,7 @@ let vrMet = false; // you wore the headset since VR started
 let keysAway = false; // VR turned the keyboard off
 const keysShown = () => S.keys && !keysAway;
 const keyboardOf = () => ({
-  on: keysShown(), size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage,
+  on: keysShown(), size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage, pad: S.keyPad, hidden: S.keyHide,
   effect: S.keyLights ? S.keyEffect : 'off', mouseEffect: S.keyMouseLights ? mouseEffect() : 'off', color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
   mouse: S.keyMouse, mouseArea: S.keyMouseArea, mouseLeft: S.keyMouseLeft, mouseArm: S.keyMouseArm,
   mouseBuild: { type: S.mouseType, size: S.mouseSize, long: S.mouseLong, wide: S.mouseWide, tall: S.mouseTall, sides: S.mouseSides, both: S.mouseBoth, top: S.mouseTop, front: S.mouseFront,
@@ -290,7 +291,7 @@ function askKeys() {
   if (S.sitKeys) shortcuts.push({ id: 'sit', mods: S.sitKeys.mods, code: S.sitKeys.code });
   link.send({ type: 'keys', on: keysShown(), hide: S.keyHide, mouse: S.keyMouse, shortcuts, pause: recording });
 }
-function applyKeyboard() { pushTracker(); syncEffect(); syncThemes(); syncMouse(); stage.setKeyboard(keyboardOf()); sendConfig(); }
+function applyKeyboard() { refresh.keyPad(); pushTracker(); syncEffect(); syncThemes(); syncMouse(); stage.setKeyboard(keyboardOf()); sendConfig(); }
 function showKeys(state, message = '') {
   const real = keysShown() ? state : 'off';
   $('keyToggle').setAttribute('aria-pressed', String(keysShown()));
@@ -341,6 +342,39 @@ $('keyThemes').replaceChildren(...THEMES.map((t) => {
 }));
 for (const b of $('keyForm').children) b.insertAdjacentHTML('afterbegin', drawKeyboard({ form: b.value }));
 
+// The 9 keys: click one, then press what should be there.
+let padAt = -1;
+function pickPad(i) {
+  padAt = i;
+  recording = i >= 0; // no shortcut goes off meanwhile
+  askKeys();
+  refresh.keyPad();
+}
+refresh.keyPad = () => {
+  $('padBox').hidden = S.keyForm !== '9';
+  [...$('keyPad').children].forEach((b, i) => { b.textContent = i === padAt ? 'Press…' : keyName(S.keyPad[i], S.keyLanguage); b.classList.toggle('waiting', i === padAt); });
+};
+apply.keyPad = applyKeyboard;
+$('keyPad').replaceChildren(...PAD_KEYS.map((_, i) => {
+  const b = document.createElement('button');
+  b.onclick = () => pickPad(i === padAt ? -1 : i);
+  return b;
+}));
+window.addEventListener('keydown', (e) => {
+  if (padAt < 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const code = scanOf(e);
+  if (!code) return;
+  // A key that is already on it trades places.
+  const pad = [...S.keyPad], was = pad.indexOf(code);
+  if (was >= 0) pad[was] = pad[padAt];
+  pad[padAt] = code;
+  padAt = -1;
+  change({ keyPad: pad });
+  setTimeout(() => { if (padAt < 0) pickPad(-1); }, 400); // once the key is up
+}, true);
+window.addEventListener('blur', () => { if (padAt >= 0) pickPad(-1); });
 bindRange('keySize', pct, applyKeyboard);
 bindRange('keySide', (v) => v.toFixed(1), applyKeyboard);
 bindRange('keyHeight', (v) => v.toFixed(1), applyKeyboard);
@@ -489,12 +523,21 @@ $('settingsFile').addEventListener('change', async () => {
 });
 
 // ---------- Updates: the app says which version runs, and whether there is a newer one ----------
-window.showUpdate = ({ state, version, app }) => {
+window.showUpdate = ({ state, version, app, soon }) => {
+  $('updateText').textContent = soon ? 'Everyone needs the new version, so VorTuber restarts in a minute.' : 'A new version is ready.';
   $('updateMsg').hidden = state !== 'new';
   $('updateNow').hidden = state !== 'new';
   $('updateCheck').hidden = state === 'new';
   $('updateCheck').disabled = state === 'checking';
   $('versionMsg').textContent = `Version ${app} (${version}). ${{ checking: 'Looking for a newer one…', new: 'There is a newer one.', same: 'This is the newest one.', failed: "Couldn't reach GitHub to look for a newer one." }[state]}`;
+};
+// The app asks this before it updates by itself, and turns the same things on again afterwards.
+const isOn = (id) => $(id).getAttribute('aria-pressed') === 'true';
+window.whatIsOn = () => ({ camera: isOn('camToggle'), mic: isOn('micToggle'), vr: vrLive, recording: !!(recorder || recEnding), group: friends?.joined() || '' });
+window.turnOnAgain = ({ camera, mic, group } = {}) => {
+  if (camera && !isOn('camToggle')) $('camToggle').click();
+  if (mic && !isOn('micToggle')) $('micToggle').click();
+  if (group) friends.rejoin(group);
 };
 for (const id of ['updateNow', 'updateHere']) $(id).onclick = () => window.open('vortuber:update');
 $('updateCheck').onclick = () => window.open('vortuber:check');

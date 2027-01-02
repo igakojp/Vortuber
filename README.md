@@ -69,7 +69,7 @@ Closing the window leaves VorTuber running in the background, with its icon next
 
 While the window is closed or minimized, VorTuber doesn't draw your avatar in it, so it takes less power. Tracking, OBS and recording go on.
 
-VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on or you're recording. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. On Linux the `.AppImage` is replaced. On a Mac that needs VorTuber to be in **Applications**, and macOS may ask for its permissions again after such an update. Without internet it opens the version you have.
+VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on or you're recording. While it runs, it looks for a new one every 5 minutes and tells you when there is one. It then restarts by itself once you haven't touched the PC for 3 minutes, and the camera, the mic and VR are off. To get it right away, click **Restart and update**, or right-click its icon and pick it there. Now and then there is a version that everyone needs. VorTuber then restarts a minute after telling you, also while you're live, and turns the camera and the mic back on. It always finishes a recording first. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. On Linux the `.AppImage` is replaced. On a Mac that needs VorTuber to be in **Applications**, and macOS may ask for its permissions again after such an update. Without internet it opens the version you have.
 
 **What's new** in **Setup** shows what changed in each update. You can also read it [here](public/updates.md).
 
@@ -93,6 +93,8 @@ In **Movement**, turn on **Make the avatar bug out** and it gets dragged around 
 
 Click **Keyboard** under the avatar and the avatar presses the keys you press on your real keyboard, in any window.
 A hand the camera can see moves as usual, and a hand it can't see types. Turn off **Track arms** in **Movement** to keep both arms on the keyboard and mouse, while the camera moves only the head and body. The **Keyboard** tab has ready-made styles, and settings for the size, the language on the keys, the lights and the colors.
+
+The smallest size has only **9 keys**, like the little keypads next to a keyboard. Click one of its keys in the **Keyboard** tab, then press the key you want there. The avatar only presses those 9. With **Hide which keys I press** on, it presses a random one of them instead.
 
 Under **Lights** you can pick an effect, such as fire, rain, or keys that light up, ripple or heat up when you press them. **Keyboard lights** turns them off.
 
@@ -200,7 +202,9 @@ When it opens, the desktop app asks GitHub if there is a new version. It sends n
 
 ## Making the .exe
 
-You need [Node.js](https://nodejs.org) 18 or newer for this. Run `desktop\build.ps1` in PowerShell. It makes `dist\VorTuber-Setup.exe`. Changes to the pages, the server or `desktop\app.js` don't need a new .exe: push them to `main` and everyone gets them the next time they open VorTuber.
+You need [Node.js](https://nodejs.org) 18 or newer for this. Run `desktop\build.ps1` in PowerShell. It makes `dist\VorTuber-Setup.exe`. Changes to the pages, the server or `desktop\app.js` don't need a new .exe: push them to `main` and everyone gets them the next time they open VorTuber, or while it runs and they're not using it.
+
+To make everyone update right away, also while they're live, raise the number in `public/force-update.txt` and push that along. Only do that when old versions don't work anymore, because their stream shows a frozen or missing avatar for a few seconds.
 
 The Mac app is made by GitHub after a push that changes something inside it (`.github/workflows/mac.yml`). On a Mac you can run `desktop/build-mac.sh` yourself. `desktop/keys.c` is what reads the keyboard and mouse there.
 

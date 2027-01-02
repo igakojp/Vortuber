@@ -1,0 +1,5 @@
+0
+
+Raise the number on the first line and push it to make everyone update right away, also while they are live.
+They get a minute's notice, and a recording is finished first. Without that, VorTuber updates by itself
+once nobody uses the PC for 3 minutes and the camera, the mic and VR are off.

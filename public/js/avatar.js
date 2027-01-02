@@ -575,15 +575,14 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   }
 
   // ---- Keyboard: a hand the camera doesn't see types on it ----
-  const HOME = ['20', '25']; // D and K, where the hands wait
   const LEAN = 0.5;
   const desk = {
-    on: false, size: 1, side: 0, height: 0, turned: false, form: 'full', language: 'us',
+    on: false, size: 1, side: 0, height: 0, turned: false, form: 'full', language: 'us', pad: undefined, hidden: false,
     effect: 'still', color: '#ffffff', color2: '#101828', speed: 1, bright: 1, glow: true, strip: false, mouse: false, mouseLeft: false, mouseArm: 'type', mouseArea: 'all', mouseEffect: 'still',
     mouseBuild: {}, mouseLook: {}, mouseLight: null, mouseNumbers: false, // see mouse.js
     caseColor: '#28292c', keyColor: '#1d1e20', sideColor: '#1d1e20', enterColor: '#1d1e20',
   };
-  const MODEL = ['form', 'language'];
+  const MODEL = ['form', 'language', 'pad'];
   const LOOK = ['effect', 'mouseEffect', 'mouseLook', 'color', 'color2', 'speed', 'bright', 'glow', 'strip', 'caseColor', 'keyColor', 'sideColor', 'enterColor'];
   const pick = (names) => JSON.stringify(names.map((n) => desk[n]));
   let made = ''; // which keyboard `board` is, and how it was last painted
@@ -599,7 +598,8 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   const REST_AFTER = 1000; // ms without typing before the hand goes back to the mouse
   const mouseHand = () => (desk.turned === desk.mouseLeft ? 0 : 1); // on the screen: 0 is left
   // mouseArm: 'type' also types, 'camera' follows the camera or else rests on the mouse, 'mouse' never leaves the mouse.
-  const neverTypes = (i) => desk.mouse && desk.mouseArm !== 'type' && i === mouseHand();
+  // With only 9 keys there is no need for it, so then the other hand has the keys.
+  const neverTypes = (i) => desk.mouse && (desk.mouseArm !== 'type' || desk.form === '9') && i === mouseHand();
   const neverTracked = (i) => desk.on && desk.mouse && desk.mouseArm === 'mouse' && i === mouseHand();
   const typists = [0, 1].map(() => ({ grip: 'finger', typing: false, seenAt: -1e9, held: [], key: null, at: -1e9, tip: new THREE.Vector3() }));
 
@@ -660,7 +660,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     // Mice with many side buttons send the keys 1 to =.
     const side = desk.mouseNumbers && desk.mouse && mouse ? parseInt(code, 16) - 2 : -1;
     if (side >= 0 && side < mouse?.sides) return useMouse({ type: 'click', button: `n${side}`, down });
-    const key = board && desk.on && board.find(code);
+    const key = board && desk.on && board.find(code, desk.hidden);
     if (!key) return;
     const now = performance.now();
     board.press(key, down, now);
@@ -740,7 +740,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       }
       if (grip === 'palm') return { spot: mouse.group.localToWorld(mouse.palm(new THREE.Vector3())), down: true, mouse: true };
       const holding = p.held[p.held.length - 1];
-      const key = holding || (now - p.at < 900 && p.key) || board.find(HOME[desk.turned ? i : 1 - i]);
+      const key = holding || (now - p.at < 900 && p.key) || board.rest[desk.turned ? i : 1 - i];
       const spot = board.group.localToWorld(board.touch(key, new THREE.Vector3()));
       return { spot, down: !!holding || now - p.at < 110 };
     });

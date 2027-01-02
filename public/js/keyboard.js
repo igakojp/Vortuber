@@ -125,10 +125,37 @@ const FORMS = {
   tkl: { width: 370, back: 0, palm: true, buttons: BUTTONS.slice(0, 2), lamps: LAMPS },
   75: { width: 330, back: 17, palm: false, buttons: [], lamps: [] },
   60: { width: 311, back: 41, palm: false, buttons: [], lamps: [] },
+  9: { width: 3 * U + 23, back: 77, palm: false, buttons: [], lamps: [] },
 };
 
-function layout(form, language) {
+// The small one has 9 keys, and you choose which ones.
+export const PAD_KEYS = ['10', '11', '12', '1e', '1f', '20', '2c', '2d', '2e'];
+const MORE_KEYS = { 76: 'F24', e010: 'PREV', e019: 'NEXT', e020: 'MUTE', e022: 'PLAY', e024: 'STOP', e02e: 'VOL|-', e030: 'VOL|+' };
+for (let i = 0; i < 11; i++) MORE_KEYS[(0x64 + i).toString(16)] = `F${13 + i}`;
+function legendOf(code, language) {
   const print = LANGUAGES[language] || LANGUAGES.us;
+  const cell = [['1', 'ESC'], ...F_KEYS, ...[BLOCKS[print.block], BLOCKS.jis, BLOCKS.iso, ARROWS, NUMBERS].flat(2)].find((k) => k[0] === code);
+  return print[code] || cell?.[1] || MORE_KEYS[code] || '';
+}
+const SIGNS = { '<left>': '←', '<right>': '→', '<up>': '↑', '<down>': '↓', '<windows>': 'Win', '<menu>': 'Menu', '<space>': 'Space' };
+// The name of a key, for a button.
+export function keyName(code, language) {
+  const legend = legendOf(code, language);
+  if (SIGNS[legend]) return SIGNS[legend];
+  const parts = legend.startsWith('||') ? [legend.slice(2)] : legend.length > 2 ? legend.split('|') : [legend];
+  if (parts.length > 1 && parts[0].length > 1) return parts.join(' ');
+  const pad = /^(4[5-9a-f]|5[0-3]|37|e035|e01c)$/.test(code) && code !== '45' && code !== '46';
+  return pad ? `Num ${parts[0]}` : parts.at(-1) || 'Key';
+}
+
+function layout(form, language, pad = PAD_KEYS) {
+  const print = LANGUAGES[language] || LANGUAGES.us;
+  if (form === '9') {
+    return pad.map((code, i) => {
+      const row = ROWS[3 + Math.floor(i / 3)];
+      return { code, legend: legendOf(code, language), wide: 1, tall: 1, row, x: 11.5 + ((i % 3) + 0.5) * U, z: row.z, hand: ['left', 'any', 'right'][i % 3] };
+    });
+  }
   const keys = [];
   const add = (rows, left) => rows.forEach((cells, r) => {
     let u = 0;
@@ -683,10 +710,11 @@ export function drawKeyboard({ form = 'full', language = 'us', look = null }) {
   }).join('')}</svg>`;
 }
 
-export function createKeyboard({ form = 'full', language = 'us', reflections = null } = {}) {
+export function createKeyboard({ form = 'full', language = 'us', pad, reflections = null } = {}) {
   const shown = FORMS[form] ? form : 'full';
   const parts = FORMS[shown];
-  const keys = layout(shown, language);
+  const keys = layout(shown, language, pad);
+  const small = shown === '9';
   const front = parts.palm ? DEPTH : PLATE;
   const half = (front - parts.back) / 2;
   const midZ = (front + parts.back) / 2;
@@ -741,10 +769,14 @@ export function createKeyboard({ form = 'full', language = 'us', reflections = n
   return {
     group,
     half, // from its middle to its front edge
-    aside: parts.width / 2 - LEFT - 7 * U, // from the middle of the letters to the middle of the keyboard
+    aside: small ? 0 : parts.width / 2 - LEFT - 7 * U, // from the middle of the letters to the middle of the keyboard
     halfWidth: parts.width / 2,
+    small,
+    rest: small ? [keys[3], keys[5]] : ['20', '25'].map((code) => byCode.get(code)), // where the hands wait: D and K
     // The key to press for a code. Every code gets one: a key this keyboard doesn't have uses the closest one.
-    find(code) {
+    // The one with 9 keys only has those. hidden: any of them will do.
+    find(code, hidden) {
+      if (small) return byCode.get(code) || (hidden ? keys[parseInt(code, 16) % keys.length] : undefined);
       for (let i = 0; code && i < 4; i++, code = SAME_AS[code]) if (byCode.has(code)) return byCode.get(code);
       return byCode.get('39');
     },

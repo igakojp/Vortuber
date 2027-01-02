@@ -1,7 +1,7 @@
 // The desktop app: runs server.js, shows the control page in a window, and stays in the tray when that is closed.
 // main.js starts it. This file is part of the updates.
 'use strict';
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, nativeImage, net, shell, session, systemPreferences, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, nativeImage, net, powerMonitor, shell, session, systemPreferences, utilityProcess } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -43,6 +43,13 @@ async function askGitHub() {
   return commit;
 }
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
+
+// Everyone updates right away, also while they are live, when the number in this file went up.
+const FORCE_FILE = 'public/force-update.txt';
+const FORCE_FROM = 'https://raw.githubusercontent.com/igakojp/Vortuber';
+const numberIn = (text) => Number(/^\d{1,9}/.exec(text.trim())?.[0] || 0);
+const IDLE = Number(process.env.VORTUBER_IDLE) || 180; // seconds without touching the PC before it restarts by itself
+const WARNING = Number(process.env.VORTUBER_WARNING) || 60; // seconds between telling about it and doing it
 
 // ---------- The .exe itself ----------
 // Most of VorTuber updates as single files. What is inside the .exe (its name, icon, main.js, Electron) comes as a new
@@ -275,7 +282,7 @@ async function start({ dir, data, newest = askGitHub }) {
   let checkedAt = 0;
   let news = { state: 'checking', app: app.getVersion(), version: String(have || '').slice(0, 7) };
   const tell = (state) => {
-    news = { ...news, state };
+    news = { ...news, state, soon: warnedAt > 0 };
     if (!win.isDestroyed()) win.webContents.executeJavaScript(`window.showUpdate?.(${JSON.stringify(news)})`).catch(() => {});
   };
   let installer = false; // a newer .exe is ready
@@ -285,6 +292,38 @@ async function start({ dir, data, newest = askGitHub }) {
       installer = await newInstaller(data);
       if (installer) { menu('Restart and update (new version)'); tell('new'); }
     } catch { /* the next check tries again */ }
+  }
+  // Updates by itself. While you use the PC or are live it waits, unless the new version is one that everyone needs now.
+  const autoFile = path.join(data, 'auto.json'), resumeFile = path.join(data, 'resume.json');
+  let wanted = ''; // the newest commit
+  let urgent = false;
+  let warnedAt = 0;
+  async function autoUpdate() {
+    if (news.state !== 'new' || quitting || win.isDestroyed()) return;
+    const now = await win.webContents.executeJavaScript('window.whatIsOn?.()').catch(() => null);
+    if (!now || now.recording) return; // a recording is never cut off
+    // When a version doesn't arrive, it only tries once more, half an hour later.
+    const tried = readJson(autoFile), key = `${wanted} ${installer}`, tries = tried.key === key ? tried.tries : 0;
+    if (tries >= 2 || (tries && Date.now() - tried.at < 30 * 60000)) return;
+    if (urgent && !warnedAt) {
+      warnedAt = Date.now();
+      tell('new');
+      const text = { title: `${NAME} restarts in a minute`, body: 'There is a new version that everyone needs. What you have on comes back by itself.' };
+      if (MAC || LINUX) new Notification({ ...text, icon }).show(); else tray.displayBalloon({ title: text.title, content: text.body, icon });
+      setTimeout(autoUpdate, WARNING * 1000 + 100);
+    }
+    if (urgent ? Date.now() - warnedAt < WARNING * 1000 : now.camera || now.mic || now.vr || powerMonitor.getSystemIdleTime() < IDLE) return;
+    fs.writeFileSync(autoFile, JSON.stringify({ key, tries: tries + 1, at: Date.now() }));
+    fs.writeFileSync(resumeFile, JSON.stringify({ at: Date.now(), window: !win.isVisible() ? 'hidden' : win.isMinimized() ? 'minimized' : 'open', on: now }));
+    restart();
+  }
+  setInterval(autoUpdate, 30000);
+  async function isUrgent(commit) {
+    const r = await net.fetch(`${FORCE_FROM}/${commit}/${FORCE_FILE}`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+    if (!r.ok) return false;
+    let mine = 0;
+    try { mine = numberIn(fs.readFileSync(path.join(dir, FORCE_FILE), 'utf8')); } catch { /* from before this existed */ }
+    return numberIn(await r.text()) > mine;
   }
   async function check() {
     checkInstaller();
@@ -296,17 +335,28 @@ async function start({ dir, data, newest = askGitHub }) {
       const isNew = installer || (commit !== have && commit !== bad);
       menu(isNew ? 'Restart and update (new version)' : 'Restart and update');
       tell(isNew ? 'new' : 'same');
+      wanted = commit;
+      if (isNew && commit !== have && commit !== bad && !urgent) urgent = await isUrgent(commit).catch(() => false);
+      autoUpdate();
     } catch { if (news.state !== 'new') tell('failed'); }
   }
   // While nobody can see the window, the page doesn't draw the avatar, which saves a lot of power.
   const tellSight = () => { if (!win.isDestroyed()) win.webContents.executeJavaScript(`window.setInSight?.(${win.isVisible() && !win.isMinimized()})`).catch(() => {}); };
   for (const change of ['show', 'hide', 'minimize', 'restore']) win.on(change, tellSight);
   win.webContents.on('did-finish-load', () => { tell(news.state); tellSight(); });
-  setInterval(check, 10 * 60000);
+  setInterval(check, 5 * 60000);
 
   // A reload while the page is still opening is fine.
   await win.loadURL(`${PAGE}/`).catch((err) => { if (err.code !== 'ERR_ABORTED') throw err; });
-  show();
+  // After updating by itself everything is like it was before.
+  const before = readJson(resumeFile);
+  fs.rmSync(resumeFile, { force: true });
+  if (Date.now() - before.at < 10 * 60000) {
+    win.webContents.executeJavaScript(`window.turnOnAgain?.(${JSON.stringify(before.on)})`).catch(() => {});
+    if (before.window === 'minimized') win.minimize();
+    else if (before.window === 'open') win.showInactive();
+    check();
+  } else show();
   app.on('activate', show); // a click on it in the Dock
   if (LINUX) app.on('second-instance', (e, words) => { if (words.includes('--quit')) app.quit(); }); // not every desktop shows the tray
   addToMenu(data, path.join(dir, 'desktop', 'icon.png'));

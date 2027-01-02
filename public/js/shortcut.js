@@ -1,4 +1,4 @@
-// Keyboard shortcuts: turns a key press on the page into the scan code that keys.ps1 (or keys.c on a Mac) reports for the same key.
+// Keyboard shortcuts: turns a key press on the page into the scan code that keys.ps1 (keys.c on a Mac, keys-linux.c on Linux) reports for the same key.
 const SCAN = {
   Minus: 'c', Equal: 'd', Backspace: 'e', Tab: 'f', BracketLeft: '1a', BracketRight: '1b', Enter: '1c', Semicolon: '27', Quote: '28',
   Backquote: '29', Backslash: '2b', Comma: '33', Period: '34', Slash: '35', NumpadMultiply: '37', Space: '39', CapsLock: '3a',
@@ -35,6 +35,10 @@ function nameOf(code, e) {
   if (/^(Key|Intl|Minus|Equal|Bracket|Semicolon|Quote|Backquote|Backslash|Comma|Period|Slash)/.test(code) && e.key.length === 1 && e.key !== ' ' && !e.altKey && (code.startsWith('Key') || !e.shiftKey)) return e.key.toUpperCase();
   return NAMES[code] || code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
 }
+
+// The scan code of one key, also for those that can't be a shortcut of their own.
+const ALONE = { Escape: '1', ControlLeft: '1d', ControlRight: 'e01d', ShiftLeft: '2a', ShiftRight: '36', AltLeft: '38', AltRight: 'e038', MetaLeft: 'e05b', MetaRight: 'e05c', PrintScreen: 'e037' };
+export const scanOf = (e) => SCAN[e.code] || ALONE[e.code] || SCAN[e.key];
 
 export const isModifier = (e) => ['Control', 'Shift', 'Alt', 'AltGraph', 'Meta'].includes(e.key);
 

@@ -278,5 +278,5 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   const again = sessionStorage.getItem('group') || (S.groupAuto && S.groupLast);
   const g = again && S.groups.find((x) => x.code === again);
   if (g) setTimeout(() => { if (S.groupWarned === WARNING) enter(g); else warn('I understand, join', () => enter(g)); });
-  return { mine, place, myView, setAwake: stages.setAwake };
+  return { mine, place, myView, setAwake: stages.setAwake, joined: () => group?.code || '', rejoin(code) { const g = S.groups.find((x) => x.code === code); if (g && !group) enter(g); } };
 }
