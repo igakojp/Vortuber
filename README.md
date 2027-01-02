@@ -4,15 +4,26 @@ Move a Vortex avatar with your webcam or your VR headset and show it in OBS with
 
 **[Download VorTuber for Windows](https://github.com/igakojp/Vortuber/releases/latest/download/VorTuber-Setup.exe)**
 
-You need a 64-bit Windows PC, a webcam or a VR headset, and [OBS](https://obsproject.com). A microphone is optional.
+**[Download VorTuber for Mac](https://github.com/igakojp/Vortuber/releases/download/mac/VorTuber-Mac.dmg)** (new, and not tried on many Macs yet)
+
+You need a 64-bit Windows PC or a Mac with macOS 12 or newer, a webcam or a VR headset, and [OBS](https://obsproject.com). A microphone is optional.
 
 ## Setup
 
 ### 1. Install it
 
+On Windows:
+
 1. Download `VorTuber-Setup.exe` from the link above and open it.
 2. Windows may say it protected your PC, because the app isn't signed. Click **More info**, then **Run anyway**.
 3. VorTuber installs, puts an icon on your desktop and opens.
+
+On a Mac:
+
+1. Download `VorTuber-Mac.dmg` from the link above, open it and drag VorTuber into **Applications**.
+2. Open VorTuber from there. macOS blocks it the first time, because the app isn't signed. Close the message.
+3. Open **System Settings**, **Privacy & Security**, scroll down and click **Open Anyway**.
+4. Allow the camera and the microphone when macOS asks. For the keyboard, the mouse and shortcuts, turn on VorTuber under **Privacy & Security**, **Input Monitoring**, then restart it.
 
 ### 2. Pick your avatar, webcam and mic
 
@@ -44,17 +55,17 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 
 ### Running and updating
 
-Closing the window leaves VorTuber running in the background, with its icon next to the clock. Your camera and mic stay on if you turned them on. Click the icon to open the window again, or right-click it and pick **Quit**.
+Closing the window leaves VorTuber running in the background, with its icon next to the clock, or in the menu bar on a Mac. Your camera and mic stay on if you turned them on. Click the icon to open the window again, or right-click it and pick **Quit**.
 
-VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on or you're recording. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. Without internet it opens the version you have.
+VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on or you're recording. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. On a Mac that needs VorTuber to be in **Applications**, and macOS may ask for its permissions again after such an update. Without internet it opens the version you have.
 
 ## Expressions
 
 In **Faces**, click **Add an expression** and pick a Vortex face. Click **Set a shortcut** and press the keys you want.
-The shortcut works in any window (Windows only) while VorTuber is running. Press it once to change your face and again to go back.
+The shortcut works in any window while VorTuber is running. Press it once to change your face and again to go back.
 You can also pick a face for while you talk. Without one, the expression keeps its normal face when you talk.
 
-Other programs still get the keys too, so pick ones they don't use.
+Other programs still get the keys too, so pick ones they don't use. On a Mac, hold **fn** to use the F keys.
 
 ## Sitting
 
@@ -66,7 +77,7 @@ In **Movement**, turn on **Make the avatar bug out** and it gets dragged around 
 
 ## Keyboard
 
-Click **Keyboard** under the avatar and the avatar presses the keys you press on your real keyboard, in any window (Windows only).
+Click **Keyboard** under the avatar and the avatar presses the keys you press on your real keyboard, in any window.
 A hand the camera can see moves as usual, and a hand it can't see types. Turn off **Track arms** in **Movement** to keep both arms on the keyboard and mouse, while the camera moves only the head and body. The **Keyboard** tab has ready-made styles, and settings for the size, the language on the keys, the lights and the colors.
 
 Under **Lights** you can pick an effect, such as fire, rain, or keys that light up, ripple or heat up when you press them. **Keyboard lights** turns them off.
@@ -86,6 +97,8 @@ Windows only reports two side buttons. If your mouse has more and they type 1, 2
 
 VorTuber can follow a VR headset, controllers and body trackers through [SteamVR](https://store.steampowered.com/app/250820/SteamVR/). That works with headsets that run on SteamVR, including a Quest that is connected to the PC with Steam Link, Link or Virtual Desktop.
 
+On a Mac it works differently, see below.
+
 1. Start SteamVR and click **VR** under the avatar.
 2. Put your headset on. The avatar follows you as soon as you wear it, also while you play.
 3. Click **Calibrate VR** in the top right corner, or in **Movement**. It counts down from 5, so you can put the headset on. Stand up straight with your arms down and look at where the viewers should be until it says **Done!** You don't need a webcam for this.
@@ -95,6 +108,16 @@ A headset and two controllers move the head, body and arms. For full body, add t
 - While you wear the headset, it takes over from the camera. Take it off and the camera goes on, if it's on.
 - Starting VR turns **Keyboard** off once, so the arms follow your hands. Click **Keyboard** to turn it back on: the arms then type and use the mouse, while the head, body and legs still follow you. When VR ends, the keyboard comes back if it was on.
 - The avatar keeps facing the viewers when you turn. With **Turn all the way around with me** it shows its back when you do.
+
+### VR on a Mac
+
+There is no SteamVR for Macs, so the headset uses its own browser instead. This is made for headsets with a browser that supports WebXR, such as a Quest.
+
+1. Connect the headset to the same Wi-Fi as the Mac and click **VR** under the avatar. It shows an address.
+2. Open that address in the headset's browser, with the number at the end. The browser warns about it the first time, because VorTuber makes its own certificate. Click **Advanced**, then continue.
+3. Click **Start**. The avatar follows your head and both controllers or hands. Calibrate it like above.
+
+It only follows you while that page is open, so not while you play something else in the headset, and it doesn't use body trackers.
 
 ## Friends
 
@@ -107,13 +130,15 @@ The group stays in your list, and the same code keeps working. Next time everyon
 
 Under **Place** you can change where your friends stand, the distance, their size and height. **Hide** removes someone from your picture only. To move someone around in OBS, turn off **Show everyone in the same OBS source**, click **OBS link** next to their name and add it as another Browser source.
 
+If you made the group, you can click **Lock**. Then nobody new can join, even with the code. Everyone in it can still leave, but only comes back in once you click **Unlock**. Restarting VorTuber isn't leaving, so that's fine. Groups from before this existed can't be locked, so make a new one.
+
 Recordings only show your own avatar.
 
-Everything goes through a server, and the PCs never connect to each other, so the others can't see your IP address. Anyone who has the code can join, so only share it with people you trust and don't show it on stream. If someone has it who shouldn't, make a new group.
+Everything goes through a server, and the PCs never connect to each other, so the others can't see your IP address. Anyone who has the code can join until the group is locked, so only share it with people you trust and don't show it on stream. If someone has it who shouldn't, make a new group.
 
 ## Recording
 
-Click **Record** under the avatar. It starts right away and stops when you click it again. The video is saved in the **VorTuber** folder in your **Videos**, and **Show it** opens that folder.
+Click **Record** under the avatar. It starts right away and stops when you click it again. The video is saved in the **VorTuber** folder in your **Videos** (**Movies** on a Mac), and **Show it** opens that folder.
 
 The video has no background. In **View** you can pick its size (4K, 1440p, 1080p, 720p, or any width and height with **Custom**) and turn **Record my voice** on or off. Your voice is recorded even when **Mic** is off, but the avatar only shows its talking face when **Mic** is on.
 
@@ -152,15 +177,17 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 Your camera and mic are only used on your PC. OBS gets the movement, never the picture or the sound.
 Recordings are only saved on your PC. They show the avatar, never your camera, and have your voice only while **Record my voice** is on.
 The camera box only shows lines, unless you hold **Hold to show me**.
-The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC, and to your friends while you're in a group, and are never saved.
-Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. While **Keyboard** is on they also see which keys you press, unless **Hide which keys I press** is on: then every key is swapped for a random one before it's sent. While you're in a group, all of this goes through VorTuber's server, encrypted with the group's code so the server can't read it. Like any website it needs your IP address for that, but it doesn't save it or show it to the others.
-Your headset, controllers and trackers are only read while **VR** is on.
+The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the PC. They only go to VorTuber's own pages on this PC, and to your friends while you're in a group, and are never saved.
+Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. While **Keyboard** is on they also see which keys you press, unless **Hide which keys I press** is on: then every key is swapped for a random one before it's sent. While you're in a group, all of this goes through VorTuber's server, encrypted with the group's code so the server can't read it. Like any website it needs your IP address for that, but it doesn't save it or show it to the others. It only remembers which groups have an owner, if they are locked and who may come back then, as checksums.
+Your headset, controllers and trackers are only read while **VR** is on. On a Mac, VorTuber has a page for the headset on your Wi-Fi during that time, which only opens with the number in its address.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.
 
 ## Making the .exe
 
 You need [Node.js](https://nodejs.org) 18 or newer for this. Run `desktop\build.ps1` in PowerShell. It makes `dist\VorTuber-Setup.exe`. Changes to the pages, the server or `desktop\app.js` don't need a new .exe: push them to `main` and everyone gets them the next time they open VorTuber.
+
+The Mac app is made by GitHub after a push that changes something inside it (`.github/workflows/mac.yml`). On a Mac you can run `desktop/build-mac.sh` yourself. `desktop/keys.c` is what reads the keyboard and mouse there.
 
 ## The server for groups
 

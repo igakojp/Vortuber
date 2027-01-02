@@ -6,8 +6,9 @@ export const MOST = 6; // people in a group at the same time, you included
 const isId = (v) => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v);
 
 // onState: 'joining', 'on', 'offline' (the server can't be reached) or 'full'. onPeer(id, on): someone came or left.
+// 'locked': the group is locked and you weren't in it. onLock({ locked, owner }): if it's locked, and if you can change that.
 // onWant: someone needs to know everything about you (again). onName(name, at): what the others call the group, and since when.
-export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, onName, onWant }) {
+export function joinGroup({ code, name, nameAt = 0, pass, owner, onState, onPeer, onMessage, onName, onWant, onLock }) {
   const me = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const known = new Map(); // id -> { at, in, age, since }: who was heard of. age: how long they've been in the group, since: when they came
   const peers = new Map(); // id -> unpacker: who is in the group with you
@@ -89,6 +90,7 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
   function leave() {
     if (left) return;
     byeNow();
+    meeting?.leaving();
     left = true;
     clearTimeout(settle);
     timers.forEach(clearInterval);
@@ -102,7 +104,7 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
   window.addEventListener('pagehide', onHide);
 
   onState('joining');
-  createMeeting(code, { onMessage: hear, onOnline: setOnline }).then(async (m) => {
+  createMeeting(code, { pass, owner, onMessage: hear, onOnline: setOnline, onLock: (m) => { if (!left) onLock(m); }, onLocked() { if (left) return; leave(); onState('locked'); } }).then(async (m) => {
     meeting = m;
     if (left) { m.close(); return; }
     byeNow = await m.prepare({ t: 'bye', from: me });
@@ -111,6 +113,7 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
     leave,
     // Was this one here before you? Everyone gets the same answer, so everyone can be put in the same order.
     isBefore: (id, since) => since < insideAt || (since === insideAt && id < me),
+    setLock: (on) => meeting?.setLock(on),
     rename(next, at) { name = next; nameAt = at; hi(); },
     send(m) { if (peers.size) packer.add(m); },
   };

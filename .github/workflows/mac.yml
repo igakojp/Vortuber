@@ -1,0 +1,57 @@
+# Makes the Mac app, tries it out, and puts it in the release "mac", whenever something inside the app changed.
+# That release stays apart from the Windows ones, because the Windows app always looks at the latest release.
+name: Make the Mac app
+on:
+  push:
+    branches: [main]
+    paths:
+      - desktop/main.js
+      - desktop/updater.js
+      - desktop/package.json
+      - desktop/icon.png
+      - desktop/keys.c
+      - desktop/mac.json
+      - desktop/build-mac.sh
+      - desktop/test-mac.mjs
+      - .github/workflows/mac.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: mac
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # When a step fails, the end of what it said is shown on the page of the run.
+      - name: Build
+        run: |
+          base=$(node -p "require('./desktop/package.json').version.replace(/\.\d+$/, '')")
+          echo "VERSION=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          if ! bash desktop/build-mac.sh "$base.$GITHUB_RUN_NUMBER" > build.log 2>&1; then
+            cat build.log
+            echo "::error title=Build::$(tail -c 3000 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          fi
+          tail -n 40 build.log
+      - name: Try it out
+        run: node desktop/test-mac.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: dist/*.png
+          if-no-files-found: ignore
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Download VorTuber-Mac.dmg, open it and drag VorTuber into Applications. If you already have VorTuber, it updates by itself."
+          gh release view mac > /dev/null 2>&1 || gh release create mac --target "$GITHUB_SHA" --title "VorTuber for Mac" --notes "$notes" --prerelease --latest=false
+          gh release upload mac dist/VorTuber-Mac.dmg dist/VorTuber-Mac.zip --clobber
+          gh release upload mac dist/app.json --clobber
+          gh release edit mac --title "VorTuber $VERSION for Mac" --prerelease --latest=false

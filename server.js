@@ -3,17 +3,21 @@
 //  - Forwards /vortex/... to https://playvortex.io/... (Vortex sends no CORS headers, so the browser can't fetch it directly)
 //  - Downloads the MediaPipe tracking models once and serves them from ./cache (/mp/...)
 //  - Relays live tracking data from the control page to every OBS overlay over a WebSocket at /ws
-//  - Reads the keys and the mouse for the avatar's keyboard and the shortcuts while those are used (keys.ps1)
+//  - Reads the keys and the mouse for the avatar's keyboard and the shortcuts while those are used (keys.ps1, or desktop/keys.c on a Mac)
 //  - Saves the recordings that the control page makes
-//  - Reads where the VR headset, controllers and trackers are while a control page uses VR (vr.ps1)
+//  - Reads where the VR headset, controllers and trackers are while a control page uses VR (vr.ps1).
+//    There is no SteamVR for Macs, so there the headset's own browser sends it (public/headset.html)
 'use strict';
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 7420;
+const MAC = process.platform === 'darwin';
 const PUBLIC = path.join(__dirname, 'public');
 const FILES = process.env.VORTUBER_FILES || __dirname; // where downloads are kept
 const CONTROL = path.join(PUBLIC, 'index.html');
@@ -184,7 +188,8 @@ async function record(req, res, what, at) {
       const name = path.basename(u8(await readAll(req)));
       const file = path.join(VIDEOS, name);
       // Explorer wants its quotes exactly like this.
-      if (name && fs.existsSync(file)) spawn('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true }).on('error', () => {});
+      if (MAC) spawn('open', name && fs.existsSync(file) ? ['-R', file] : [VIDEOS]).on('error', () => {});
+      else if (name && fs.existsSync(file)) spawn('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true }).on('error', () => {});
       else spawn('explorer.exe', [VIDEOS]).on('error', () => {});
       return send(res, 200, 'text/plain', 'ok');
     }
@@ -233,6 +238,7 @@ const keyUsers = new Map(); // control page -> { on, hide, mouse, shortcuts, pau
 const someUser = (test) => [...keyUsers.values()].some(test);
 let reader = null;
 let keyStatus = { state: 'off' };
+let keysAgain = null; // macOS doesn't allow it yet, so try again soon
 // Keys to show instead when the real ones are hidden: letters, numbers and the ones around them.
 const ANY_KEY = ['2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '1e', '1f', '20', '21', '22', '23', '24', '25', '26', '2c', '2d', '2e', '2f', '30', '31', '32', '33', '34'];
 const shownAs = new Map(); // real key -> the key that is shown
@@ -317,11 +323,14 @@ function readLine(line) {
 // The mouse is only read while a page shows it.
 function askMouse() { if (reader) reader.stdin.write(`mouse ${someUser((u) => u.on && u.mouse) ? 1 : 0}\n`); }
 
-function startKeys() {
+const KEY_READER = process.env.VORTUBER_KEYS; // on a Mac it's a program inside the app
+function startKeys(again = false) {
   if (reader) return;
-  if (process.platform !== 'win32') return setKeyStatus('error', 'The keyboard only works on Windows.');
-  setKeyStatus('starting');
-  const run = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'keys.ps1'), String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  clearTimeout(keysAgain);
+  if (MAC ? !KEY_READER : process.platform !== 'win32') return setKeyStatus('error', "The keyboard doesn't work on this computer.");
+  if (!again) setKeyStatus('starting');
+  const run = MAC ? spawn(KEY_READER, again ? ['--again'] : [], { stdio: ['pipe', 'pipe', 'pipe'] })
+    : spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'keys.ps1'), String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   reader = run;
   const startedAt = Date.now();
   run.stdin.on('error', () => {}); // it already stopped
@@ -335,16 +344,21 @@ function startKeys() {
     lines.forEach(readLine);
   });
   run.stderr.on('data', (chunk) => { problem = (problem + chunk).slice(-500); });
-  const ended = (why) => {
+  const ended = (why, code) => {
     if (run !== reader) return; // turned off on purpose
     reader = null;
     heldKeys.clear();
     releaseKeys();
+    if (MAC && code === 3) {
+      setKeyStatus('error', 'Allow VorTuber in System Settings, under Privacy & Security, Input Monitoring. If it is already on there, restart VorTuber.');
+      keysAgain = setTimeout(() => { if (keyUsers.size) startKeys(true); }, 3000);
+      return;
+    }
     if (Date.now() - startedAt > 20000 && keyUsers.size) return startKeys(); // it worked until now, so start it again
     setKeyStatus('error', `Couldn't read the keyboard. ${why || problem}`.trim());
   };
   run.on('error', (err) => ended(err.message));
-  run.on('close', () => ended(''));
+  run.on('close', (code) => ended('', code));
 }
 
 function releaseKeys() {
@@ -353,6 +367,7 @@ function releaseKeys() {
 }
 
 function stopKeys() {
+  clearTimeout(keysAgain);
   heldKeys.clear();
   if (!reader) return;
   const run = reader;
@@ -407,7 +422,8 @@ function readVr(line) {
 
 function startVr() {
   if (vrReader) return;
-  if (process.platform !== 'win32') return setVrStatus('error', 'VR only works on Windows.');
+  if (HEADSET_PAGE) return startHeadset();
+  if (process.platform !== 'win32') return setVrStatus('error', "VR doesn't work on this computer.");
   if (vrStatus.state !== 'error') setVrStatus('starting');
   const run = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'vr.ps1'), String(process.pid)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   vrReader = run;
@@ -450,24 +466,115 @@ function vrRequest(socket, m) {
   if (vrReader) setVrStatus(vrStatus.state, vrStatus.message); else startVr();
 }
 
+// ---------- VR on a Mac: the headset opens a page in its own browser, which sends where it and the hands are ----------
+// Browsers only share that over https, so there is a second server with a certificate it makes itself. It only runs
+// while VR is on, only has that one page, and only answers to an address with the right code.
+const HEADSET_PAGE = MAC || !!process.env.VORTUBER_HEADSET; // the second one is for trying things out
+const HEADSET_PORT = PORT + 1;
+const HEADSET_FILES = path.join(FILES, 'headset');
+
+const CERTIFICATE = `[req]
+distinguished_name = name
+x509_extensions = use
+prompt = no
+[name]
+CN = VorTuber
+[use]
+subjectAltName = DNS:vortuber.local
+extendedKeyUsage = serverAuth
+basicConstraints = critical, CA:FALSE
+`;
+
+// -> { key, cert, code }. They stay the same, so the headset can keep the address.
+async function headsetFiles() {
+  const at = (name) => path.join(HEADSET_FILES, name);
+  const old = () => { try { return Date.now() - fs.statSync(at('cert.pem')).mtimeMs > 700 * 86400000; } catch { return true; } };
+  if (old()) {
+    fs.mkdirSync(HEADSET_FILES, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(at('cert.conf'), CERTIFICATE);
+    await new Promise((ok, no) => execFile('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '800', '-config', at('cert.conf'), '-keyout', at('key.pem'), '-out', at('cert.pem')],
+      { timeout: 20000 }, (err) => (err ? no(new Error("the certificate couldn't be made")) : ok())));
+    fs.chmodSync(at('key.pem'), 0o600);
+  }
+  let code = '';
+  try { code = fs.readFileSync(at('code.txt'), 'utf8').trim(); } catch { /* the first time */ }
+  if (!/^\d{6}$/.test(code)) { code = String(crypto.randomInt(1e6)).padStart(6, '0'); fs.writeFileSync(at('code.txt'), code, { mode: 0o600 }); }
+  return { key: fs.readFileSync(at('key.pem')), cert: fs.readFileSync(at('cert.pem')), code };
+}
+
+// This Mac's address on the Wi-Fi or the cable.
+function ownAddress() {
+  const all = Object.entries(os.networkInterfaces()).filter(([name]) => !MAC || name.startsWith('en')).sort(([a], [b]) => (a < b ? -1 : 1))
+    .flatMap(([, list]) => list).filter((n) => n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.'));
+  return (all.find((n) => /^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(n.address)) || all[0])?.address || '';
+}
+
+// What the page sends, or null when it isn't right.
+function headsetPlaces(text) {
+  let list;
+  try { list = JSON.parse(text).devices; } catch { return null; }
+  const numbers = (v, n, most) => Array.isArray(v) && v.length === n && v.every((x) => Number.isFinite(x) && Math.abs(x) <= most);
+  if (!Array.isArray(list) || list.length > 3) return null;
+  return list.filter((d) => d && (d.kind === 1 || (d.kind === 2 && (d.hand === 1 || d.hand === 2))) && numbers(d.p, 3, 100) && numbers(d.q, 4, 1.1))
+    .map((d) => ({ id: d.kind === 1 ? 0 : d.hand, kind: d.kind, hand: d.kind === 1 ? 0 : d.hand, used: d.used === true, type: 'browser', p: d.p, q: d.q }));
+}
+
+async function startHeadset() {
+  const run = { kill() { clearInterval(run.timer); run.headset?.destroy(); run.server?.close(); run.server?.closeAllConnections(); } };
+  vrReader = run;
+  setVrStatus('starting');
+  const failed = (why) => { if (run !== vrReader) return; run.kill(); vrReader = null; setVrStatus('error', `Couldn't get ready for your headset: ${why}`); };
+  let files;
+  try { files = await headsetFiles(); } catch (err) { return failed(err.message); }
+  if (run !== vrReader) return; // turned off meanwhile
+
+  let wrong = []; // when somebody tried a wrong code
+  const right = (url) => {
+    wrong = wrong.filter((at) => Date.now() - at < 60000);
+    if (wrong.length >= 20) return false; // somebody is guessing
+    if (url === `/${files.code}`) return true;
+    if (url !== '/favicon.ico') wrong.push(Date.now());
+    return false;
+  };
+  const say = () => { const address = ownAddress(); setVrStatus('page', address && `https://${address}:${HEADSET_PORT}/${files.code}`); };
+
+  run.server = https.createServer({ key: files.key, cert: files.cert }, (req, res) => {
+    if (req.method !== 'GET' || !right(req.url)) return send(res, 404, 'text/plain; charset=utf-8', 'Type the whole address that VorTuber shows, also the number at the end.');
+    fs.readFile(path.join(PUBLIC, 'headset.html'), (err, page) => (err ? send(res, 500, 'text/plain', 'Not found') : send(res, 200, TYPES['.html'], page)));
+  });
+  run.server.on('upgrade', (req, socket) => {
+    socket.on('error', () => {});
+    if (req.headers.origin !== `https://${req.headers.host}` || !req.headers['sec-websocket-key'] || !right(req.url)) return socket.destroy();
+    run.headset?.destroy(); // the newest one counts
+    run.headset = socket;
+    acceptSocket(req, socket);
+    readFrames(socket, (text) => {
+      const devices = run === vrReader && run.headset === socket && headsetPlaces(text);
+      if (!devices) return;
+      if (vrStatus.state !== 'on') setVrStatus('on');
+      tellVr({ type: 'vrplace', devices });
+    }, 8192);
+    socket.on('close', () => { if (run.headset !== socket) return; run.headset = null; if (run === vrReader) say(); });
+  });
+  run.server.on('error', (err) => failed(err.code === 'EADDRINUSE' ? `another program uses port ${HEADSET_PORT}.` : err.message));
+  run.server.listen(HEADSET_PORT, () => { if (run === vrReader) say(); });
+  run.timer = setInterval(() => { if (vrStatus.state === 'page') say(); }, 5000); // the address changes with the Wi-Fi
+}
+
 // Only VorTuber's own pages may connect. Otherwise any website you visit could listen in.
 const OWN_PAGES = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
 
-server.on('upgrade', (req, socket) => {
-  if (!OWN_PAGES.has(req.headers.origin)) return socket.destroy();
-  if (new URL(req.url, 'http://localhost').pathname !== '/ws' || !req.headers['sec-websocket-key']) return socket.destroy();
+function acceptSocket(req, socket) {
   const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   socket.setNoDelay(true);
-  clients.add(socket);
-  socket.write(frame(JSON.stringify({ type: 'version', id: VERSION })));
-  if (lastConfig) socket.write(frame(lastConfig));
-  socket.write(frame(JSON.stringify({ type: 'expression', id: expression })));
-  socket.write(frame(JSON.stringify({ type: 'glitch', at: glitchAt })));
-  socket.write(frame(JSON.stringify({ type: 'sit', on: sitting })));
+}
 
+// Calls onText with every message. most: how long one may be.
+function readFrames(socket, onText, most = Infinity) {
   let buf = Buffer.alloc(0);
   let parts = [];
+  let size = 0;
   socket.on('data', (chunk) => {
     buf = Buffer.concat([buf, chunk]);
     for (;;) {
@@ -479,6 +586,7 @@ server.on('upgrade', (req, socket) => {
       let off = 2;
       if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
       else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      if (size + len > most) return socket.destroy();
       const maskOff = off;
       if (masked) off += 4;
       if (buf.length < off + len) return;
@@ -490,18 +598,36 @@ server.on('upgrade', (req, socket) => {
       if (op === 9) { socket.write(Buffer.concat([Buffer.from([0x8a, payload.length]), payload])); continue; }
       if (op === 1 || op === 0) {
         parts.push(payload);
+        size += len;
         if (!fin) continue;
         const text = Buffer.concat(parts).toString();
         parts = [];
-        if (text.startsWith('{"type":"keys"')) { try { keyRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } continue; }
-        if (text.startsWith('{"type":"vr"')) { try { vrRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } continue; }
-        if (text.startsWith('{"type":"expression"')) { try { setExpression(JSON.parse(text).id); } catch { /* not a real request */ } continue; }
-        if (text.startsWith('{"type":"glitch"')) { try { setGlitch(JSON.parse(text).on === true); } catch { /* not a real request */ } continue; }
-        if (text.startsWith('{"type":"sit"')) { try { setSitting(JSON.parse(text).to === true); } catch { /* not a real request */ } continue; }
-        if (text.startsWith('{"type":"config"')) lastConfig = text;
-        broadcast(socket, text);
+        size = 0;
+        onText(text);
       }
     }
+  });
+}
+
+server.on('upgrade', (req, socket) => {
+  if (!OWN_PAGES.has(req.headers.origin)) return socket.destroy();
+  if (new URL(req.url, 'http://localhost').pathname !== '/ws' || !req.headers['sec-websocket-key']) return socket.destroy();
+  acceptSocket(req, socket);
+  clients.add(socket);
+  socket.write(frame(JSON.stringify({ type: 'version', id: VERSION })));
+  if (lastConfig) socket.write(frame(lastConfig));
+  socket.write(frame(JSON.stringify({ type: 'expression', id: expression })));
+  socket.write(frame(JSON.stringify({ type: 'glitch', at: glitchAt })));
+  socket.write(frame(JSON.stringify({ type: 'sit', on: sitting })));
+
+  readFrames(socket, (text) => {
+    if (text.startsWith('{"type":"keys"')) { try { keyRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } return; }
+    if (text.startsWith('{"type":"vr"')) { try { vrRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } return; }
+    if (text.startsWith('{"type":"expression"')) { try { setExpression(JSON.parse(text).id); } catch { /* not a real request */ } return; }
+    if (text.startsWith('{"type":"glitch"')) { try { setGlitch(JSON.parse(text).on === true); } catch { /* not a real request */ } return; }
+    if (text.startsWith('{"type":"sit"')) { try { setSitting(JSON.parse(text).to === true); } catch { /* not a real request */ } return; }
+    if (text.startsWith('{"type":"config"')) lastConfig = text;
+    broadcast(socket, text);
   });
   const drop = () => { clients.delete(socket); dropUser(socket); dropVrUser(socket); };
   socket.on('close', drop);

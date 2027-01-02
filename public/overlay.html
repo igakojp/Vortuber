@@ -106,6 +106,7 @@
     else if (m.type === 'sit') stage.setSeat({ on: m.on === true });
     else if (m.type === 'key') stage.pressKey(m.code, m.down);
     else if (m.type === 'mouse' || m.type === 'click' || m.type === 'wheel') stage.useMouse(m);
+    else if (m.type === 'view') { if (JSON.stringify(m.view) !== JSON.stringify(view)) { view = m.view; place(); } }
     else if (m.type === 'config') {
       view = m.view;
       place();

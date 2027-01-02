@@ -19,14 +19,22 @@ export function findCode(text) {
 const utf8 = new TextEncoder();
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 
+export const newPass = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+
+const LOCKED = 4001; // what the server closes the connection with when the group is locked
+
 // onOnline(true or false): the connection to the server. onMessage gets objects that someone with the same code sent.
-export async function createMeeting(code, { onMessage, onOnline }) {
+// pass: a secret of your own, so that the server knows you when you come back to a locked group. owner: you made the group.
+// onLock({ locked, owner }): from the server. onLocked: you can't get in.
+export async function createMeeting(code, { pass, owner, onMessage, onOnline, onLock, onLocked }) {
   const base = await crypto.subtle.importKey('raw', utf8.encode(code), 'PBKDF2', false, ['deriveBits']);
   const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: utf8.encode('group meeting 1'), iterations: 300000 }, base, 384));
   const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
   const channel = hex(bits.slice(32)); // the server only knows this one, and the code can't be found from it
   const had = new Set(); // nothing counts twice
   let ws = null, left = false, again = 0, tries = 0;
+  let knowsLocks = false;
+  let plain = false; // without the pass, for a server from before there were locks
   // One at a time, so everything stays in order.
   let reading = Promise.resolve(), sending = Promise.resolve();
 
@@ -49,14 +57,23 @@ export async function createMeeting(code, { onMessage, onOnline }) {
   }
   const put = (data) => { if (ws?.readyState === 1) ws.send(data); };
   function connect() {
-    const mine = ws = new WebSocket(SERVER + channel);
+    const mine = ws = new WebSocket(SERVER + channel + (plain ? '' : `?p=${pass}`));
     mine.binaryType = 'arraybuffer';
     let open = false;
     mine.onopen = () => { open = true; tries = 0; onOnline(true); };
-    mine.onmessage = (e) => { if (e.data instanceof ArrayBuffer) { const data = new Uint8Array(e.data); reading = reading.then(() => read(data)).catch(() => {}); } };
-    mine.onclose = () => {
+    mine.onmessage = (e) => { if (e.data instanceof ArrayBuffer) { const data = new Uint8Array(e.data); reading = reading.then(() => read(data)).catch(() => {}); } else if (!left) about(e.data); };
+    const about = (text) => {
+      if (plain) { plain = false; mine.close(); return; } // this server does know locks
+      let m;
+      try { m = JSON.parse(text); } catch { return; }
+      knowsLocks = true;
+      if (owner && m.owned === false) mine.send('{"claim":true}');
+      onLock({ locked: m.locked === true, owner: m.owner === true });
+    };
+    mine.onclose = (e) => {
       if (left) return;
-      if (open) onOnline(false);
+      if (e.code === LOCKED) { left = true; onLocked(); return; }
+      if (open) onOnline(false); else plain = !plain;
       again = setTimeout(connect, Math.min(8000, 1000 * 2 ** tries++) * (0.7 + Math.random() * 0.6));
     };
   }
@@ -66,6 +83,8 @@ export async function createMeeting(code, { onMessage, onOnline }) {
     send(m, fast = false) { sending = sending.then(async () => { if (fast && ws?.bufferedAmount > 40000) return; put(await lock(m)); }).catch(() => {}); },
     // Gives a function that sends m right away, for when the page closes.
     async prepare(m) { const data = await lock(m); return () => put(data); },
+    setLock(on) { if (ws?.readyState === 1) ws.send(JSON.stringify({ lock: on })); },
     close() { left = true; clearTimeout(again); ws.close(); },
+    leaving() { if (knowsLocks && ws?.readyState === 1) ws.send('{"leave":true}'); }, // in a locked group you're out then
   };
 }

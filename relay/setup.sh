@@ -28,6 +28,7 @@ ExecStart=$(command -v node) /opt/vortuber-groups/server.js
 Restart=always
 RestartSec=3
 DynamicUser=yes
+StateDirectory=vortuber-groups
 MemoryMax=200M
 TasksMax=50
 LimitNOFILE=4096

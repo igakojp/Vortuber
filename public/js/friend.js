@@ -1,6 +1,6 @@
 // The Friends tab: groups of players whose avatars stand next to yours. Sends how yours moves, and shows theirs here and in OBS.
 import { joinGroup, MOST } from './friend-link.js';
-import { newCode, findCode } from './friend-meet.js';
+import { newCode, newPass, findCode } from './friend-meet.js';
 import { createFriendStages, placesOf } from './friend-stage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -19,6 +19,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   const stages = createFriendStages($('stage'), { transparent: true, maxFps: 30 }, (id, text) => { const p = people.get(id); if (p && p.problem !== text) { p.problem = text; render(); } });
   let group = null; // the one you're in
   let link = null, state = 'off';
+  let lock = { locked: false, owner: false }; // owner: you can lock it
   let configTimer = 0, sentConfig = '';
   // What is on here now, for people who come later.
   let myTalk = false, myExpression = null, myGlitch = null, mySit = false, myPose = null;
@@ -33,12 +34,13 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   function share() {
     tell({ type: 'friendstate', together: S.friendTogether, place: layout(), people: shown().map(([id, p]) => ({ id, config: p.config, expression: p.expression, sit: p.sit, glitch: p.glitch, clock: p.clock })) });
   }
-  function place() {
+  // moving: only the view changed, which the pages in OBS get by themselves.
+  function place(moving = false) {
     const list = shown();
     const { friends } = placesOf(getView(), layout(), list.length);
     stages.show(list.map(([id], i) => [id, friends[i]]));
     onPlace();
-    share();
+    if (!moving) share();
   }
   // Your own view: it makes room while friends are next to you.
   const myView = (view) => ({ shift: 0, group: false, ...(S.friendTogether ? placesOf(view, layout(), shown().length).mine : view) });
@@ -138,11 +140,21 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     save();
     sessionStorage.setItem('group', g.code); // the page loads itself again after an update
     say('');
+    lock = { locked: false, owner: false };
+    if (!g.pass) { g.pass = newPass(); save(); }
     const mineNow = link = joinGroup({
       code: g.code,
       name: g.name,
       nameAt: g.nameAt,
-      onState(next) { if (link && link !== mineNow) return; if (next === 'full') { const name = g.name; leave(); say(`"${name}" is full. A group has room for ${MOST} people at the same time.`, true); return; } state = next; render(); },
+      pass: g.pass,
+      owner: g.mine === true,
+      onState(next) {
+        if (link && link !== mineNow) return;
+        if (next === 'full' || next === 'locked') { const name = g.name; leave(); say(next === 'full' ? `"${name}" is full. A group has room for ${MOST} people at the same time.` : `"${name}" is locked. Ask its owner to unlock it.`, true); return; }
+        state = next;
+        render();
+      },
+      onLock(next) { lock = next; render(); },
       onName(name, at) { g.name = name; g.nameAt = at; save(); render(); },
       onMessage: hear,
       onWant: welcome,
@@ -160,6 +172,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   function leave() {
     if (!link) return;
     const old = link;
+    if (!group.mine) { group.pass = newPass(); save(); } // you left, so the old one doesn't open a locked group any more
     link = null;
     group = null;
     state = 'off';
@@ -193,6 +206,10 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     if (!group) return;
     if (document.activeElement !== $('groupName')) $('groupName').value = group.name;
     const more = MOST - 1 - people.size;
+    $('groupLock').hidden = !lock.owner;
+    $('groupLock').textContent = lock.locked ? 'Unlock' : 'Lock';
+    $('groupLocked').hidden = !lock.locked;
+    $('groupLocked').textContent = lock.owner ? 'Locked. Nobody new can join, and whoever leaves stays out until you unlock it.' : 'Locked by its owner. Nobody new can join, and if you leave, you stay out until it is unlocked.';
     $('groupState').classList.toggle('bad', state === 'offline' && !people.size);
     $('groupState').textContent = state === 'joining' ? 'Joining…' : state === 'offline' && !people.size ? "Can't reach the server for groups. Check your internet. VorTuber keeps trying." : people.size ? (more ? '' : 'The group is full.') : 'Nobody else is here yet. Send the code to your friends, and leave this on.';
     const you = line('person', S.userName || 'You', S.userName ? 'You' : '');
@@ -221,7 +238,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
 
   function make() {
     const name = $('newGroup').value.trim().slice(0, 40) || (S.userName ? `${S.userName}'s group`.slice(0, 40) : 'My group');
-    const g = { name, code: newCode(), nameAt: Date.now() };
+    const g = { name, code: newCode(), nameAt: Date.now(), pass: newPass(), mine: true };
     S.groups.push(g);
     $('newGroup').value = '';
     enter(g);
@@ -247,6 +264,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   $('joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } });
   $('joinCode').addEventListener('paste', () => setTimeout(() => { if (!$('groupWarning').open && findCode($('joinCode').value)) join(); })); // pasting is enough
   $('groupInvite').onclick = () => copy($('groupInvite'), group.code);
+  $('groupLock').onclick = () => link?.setLock(!lock.locked);
   $('groupLeave').onclick = () => { S.groupLast = ''; save(); leave(); };
   $('groupName').addEventListener('change', () => { const name = $('groupName').value.trim().slice(0, 40); if (!group) return; if (name) { group.name = name; group.nameAt = Math.max(Date.now(), group.nameAt + 1); save(); link.rename(name, group.nameAt); } $('groupName').value = group.name; });
   // A page in OBS that opens later gets everything within 2 seconds, and one that hears nothing any more hides the friends.

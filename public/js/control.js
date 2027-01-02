@@ -74,7 +74,7 @@ const link = createLink((m) => {
 });
 // What goes to the pages in OBS about your avatar goes to your friends too.
 const tell = link.send;
-link.send = (m) => { tell(m); friends?.mine(m); };
+link.send = (m, must) => { tell(m, must); friends?.mine(m); };
 link.onStatus((ok) => {
   $('linkStatus').textContent = ok ? 'Connected' : 'VorTuber is not running';
   $('linkStatus').classList.toggle('ok', ok);
@@ -101,10 +101,21 @@ const keyboardOf = () => ({
   mouseNumbers: S.mouseNumbers && !S.keyHide, // hidden keys are swapped for others
   caseColor: S.keyCase, keyColor: S.keyCaps, sideColor: S.keySides, enterColor: S.keyEnter,
 });
-function sendConfig() { link.send({ type: 'config', userId: S.userId, outfit: myOutfit, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize), glitchWild: S.glitchWild, chair: chairOf() }); }
+function sendConfig() { clearTimeout(configLater); link.send({ type: 'config', userId: S.userId, outfit: myOutfit, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize), glitchWild: S.glitchWild, chair: chairOf() }, true); }
+let configLater = 0;
 const chairOf = () => ({ type: S.chair, color: S.chairColor });
 const expressionsOf = () => S.expressions.map(({ id, face, talk }) => ({ id, face, talk }));
-function applyView() { friends?.place(); stage.setView(friends ? friends.myView(viewOf()) : viewOf()); sendConfig(); }
+// While you drag the avatar or a slider, the pages in OBS only get where it is, and everything else once you stop.
+let viewTimer = 0;
+const sendView = () => { viewTimer = 0; tell({ type: 'view', view: viewOf() }, true); };
+function applyView() {
+  friends?.place(true);
+  stage.setView(friends ? friends.myView(viewOf()) : viewOf());
+  viewTimer ||= setTimeout(sendView, 16);
+  clearTimeout(configLater);
+  configLater = setTimeout(sendConfig, 250);
+}
+setInterval(sendView, 2000); // whatever went wrong, OBS shows the right place again
 
 // ---------- Avatar ----------
 let choosing = 0; // avatars that are being loaded
@@ -577,8 +588,9 @@ async function openCamera(run) {
     return s;
   }
 }
-// The app always allows them, so only Windows can say no.
-const blocked = (what) => `Windows blocks the ${what}. Allow it in Windows Settings, under Privacy & security, ${what === 'camera' ? 'Camera' : 'Microphone'}.`;
+// The app always allows them, so only Windows or macOS can say no.
+const MAC = /Mac/.test(navigator.platform);
+const blocked = (what) => `${MAC ? 'macOS' : 'Windows'} blocks the ${what}. Allow it in ${MAC ? 'System' : 'Windows'} Settings, under Privacy & ${MAC ? 'Security' : 'security'}, ${what === 'camera' ? 'Camera' : 'Microphone'}.`;
 const CAMERA_ERRORS = {
   NotAllowedError: blocked('camera'),
   NotReadableError: 'That webcam is busy. Close other apps that use it, or pick another one in Setup.',
@@ -750,8 +762,10 @@ const vr = createVr();
 let vrAt = 0; // when the last places came in
 let vrSentAt = 0;
 let vrState = 'off';
-const VR_STATES = { starting: 'Starting…', none: 'No SteamVR', waiting: 'Waiting', headset: 'No headset', error: 'Problem' };
+const VR_STATES = { starting: 'Starting…', none: 'No SteamVR', waiting: 'Waiting', page: 'Waiting', headset: 'No headset', error: 'Problem' };
+let vrAddress = ''; // on a Mac: what to open in the headset
 const VR_NOTES = {
+  get page() { return vrAddress ? `Connect your headset to the same Wi-Fi as this Mac, open ${vrAddress} in its browser and click Start. It warns about the address the first time: click Advanced, then continue.` : 'Connect this Mac and your headset to the same Wi-Fi.'; },
   none: "SteamVR isn't installed on this PC. Get it for free on Steam, then connect your headset.",
   waiting: 'Start SteamVR and put your headset on.',
   headset: "SteamVR can't find your headset. Check that it's connected and turned on.",
@@ -759,9 +773,10 @@ const VR_NOTES = {
 function askVr() { link.send({ type: 'vr', on: S.vr }); }
 function showVr(state, message = '') {
   const before = vrState;
+  if (state === 'page') vrAddress = message;
   vrState = S.vr ? state : 'off';
   if (vrState !== 'on') setVrLive(false);
-  if (['off', 'waiting', 'none'].includes(vrState)) { // VR ended, or didn't start yet
+  if (['off', 'waiting', 'page', 'none'].includes(vrState)) { // VR ended, or didn't start yet
     const back = keysAway;
     vrMet = keysAway = false;
     if (back) updateKeys();

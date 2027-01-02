@@ -1,0 +1,22 @@
+{
+  "appId": "io.github.igakojp.vortuber",
+  "productName": "VorTuber",
+  "files": ["main.js", "updater.js", "icon.png", "package.json"],
+  "extraResources": [{ "from": "vortuber", "to": "vortuber" }, { "from": "keys", "to": "keys" }],
+  "publish": null,
+  "mac": {
+    "target": [{ "target": "dmg", "arch": ["universal"] }, { "target": "zip", "arch": ["universal"] }],
+    "artifactName": "VorTuber-Mac.${ext}",
+    "icon": "icon.icns",
+    "category": "public.app-category.entertainment",
+    "minimumSystemVersion": "12.0",
+    "identity": "-",
+    "hardenedRuntime": false,
+    "notarize": false,
+    "x64ArchFiles": "Contents/Resources/keys",
+    "extendInfo": {
+      "NSCameraUsageDescription": "VorTuber uses your camera to move your avatar. The picture stays on this Mac.",
+      "NSMicrophoneUsageDescription": "VorTuber uses your microphone to change your avatar's face while you talk."
+    }
+  }
+}

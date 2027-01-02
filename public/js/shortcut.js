@@ -1,4 +1,4 @@
-// Keyboard shortcuts: turns a key press on the page into the scan code that keys.ps1 reports for the same key.
+// Keyboard shortcuts: turns a key press on the page into the scan code that keys.ps1 (or keys.c on a Mac) reports for the same key.
 const SCAN = {
   Minus: 'c', Equal: 'd', Backspace: 'e', Tab: 'f', BracketLeft: '1a', BracketRight: '1b', Enter: '1c', Semicolon: '27', Quote: '28',
   Backquote: '29', Backslash: '2b', Comma: '33', Period: '34', Slash: '35', NumpadMultiply: '37', Space: '39', CapsLock: '3a',
@@ -43,7 +43,7 @@ export function readShortcut(e) {
   const key = SCAN[e.code] ? e.code : e.key; // keys sent by macro programs have no code
   if (!SCAN[key]) return null;
   const mods = [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.shiftKey && 'shift'].filter(Boolean);
-  const names = mods.map((m) => m[0].toUpperCase() + m.slice(1));
+  const names = mods.map((m) => (m === 'alt' && /Mac/.test(navigator.platform) ? 'Option' : m[0].toUpperCase() + m.slice(1)));
   return { mods, code: SCAN[key], name: [...names, nameOf(key, e)].join(' + ') };
 }
 export const sameShortcut = (a, b) => !!a && !!b && a.code === b.code && a.mods.join() === b.mods.join();

@@ -1,14 +1,16 @@
 // The desktop app: runs server.js, shows the control page in a window, and stays in the tray when that is closed.
 // main.js starts it. This file is part of the updates.
 'use strict';
-const { app, BrowserWindow, Menu, Tray, nativeImage, net, shell, session, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, net, shell, session, systemPreferences, utilityProcess } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
+const { promisify } = require('util');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 
+const MAC = process.platform === 'darwin';
 const NAME = 'VorTuber'; // in the title of the window and next to the clock. The name in Windows itself is productName in package.json.
 const PORT = Number(process.env.PORT) || 7420;
 const PAGE = `http://localhost:${PORT}`;
@@ -17,7 +19,7 @@ const KEY = crypto.randomBytes(24).toString('hex'); // the server only gives the
 // Resolves once the server is up.
 function runServer(dir, data, onStop) {
   return new Promise((resolve, reject) => {
-    const server = utilityProcess.fork(path.join(dir, 'server.js'), [], { stdio: 'pipe', serviceName: 'VorTuber server', env: { ...process.env, PORT: String(PORT), VORTUBER_FILES: data, VORTUBER_KEY: KEY, VORTUBER_VIDEOS: process.env.VORTUBER_VIDEOS || path.join(app.getPath('videos'), NAME) } });
+    const server = utilityProcess.fork(path.join(dir, 'server.js'), [], { stdio: 'pipe', serviceName: 'VorTuber server', env: { ...process.env, PORT: String(PORT), VORTUBER_FILES: data, VORTUBER_KEY: KEY, VORTUBER_VIDEOS: process.env.VORTUBER_VIDEOS || path.join(app.getPath('videos'), NAME), ...(MAC && { VORTUBER_KEYS: path.join(process.resourcesPath, 'keys') }) } });
     let up = false;
     let problem = '';
     const timer = setTimeout(() => { reject(new Error('The server took too long to start.')); server.kill(); }, 20000);
@@ -44,9 +46,18 @@ const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8
 // ---------- The .exe itself ----------
 // Most of VorTuber updates as single files. What is inside the .exe (its name, icon, main.js, Electron) comes as a new
 // installer from the latest release. Opening VorTuber downloads and installs it, but only when there is a newer one.
-const RELEASE = 'https://github.com/igakojp/Vortuber/releases/latest/download';
+// The Mac app comes as a .zip from its own release, and takes the place of the old one.
+const RELEASE = `https://github.com/igakojp/Vortuber/releases/${MAC ? 'download/mac' : 'latest/download'}`;
+const PACKAGE = MAC ? 'VorTuber-Mac.zip' : 'VorTuber-Setup.exe';
+const SETUP = MAC ? 'setup.zip' : 'setup.exe';
 const builtAt = () => readJson(path.join(process.resourcesPath, 'vortuber', 'build.json')).built || 0;
-const canReplace = () => app.isPackaged && !process.env.VORTUBER_DATA; // not while trying things out
+const macApp = () => path.resolve(process.resourcesPath, '..', '..'); // VorTuber.app
+const canReplace = () => app.isPackaged && !process.env.VORTUBER_DATA && (!MAC || canMove(macApp())); // not while trying things out
+// Not when it was opened from the .dmg, or from a place macOS made up because it wasn't moved to Applications yet.
+function canMove(bundle) {
+  if (bundle.startsWith('/Volumes/') || bundle.includes('/AppTranslocation/')) return false;
+  try { fs.accessSync(path.dirname(bundle), fs.constants.W_OK); return true; } catch { return false; }
+}
 
 async function hashOf(file) {
   const hash = crypto.createHash('sha256');
@@ -69,9 +80,9 @@ async function getInstaller(data, onProgress) {
   if (ready.sha256 === sha256) return ready.tries < 2;
   fs.rmSync(folder, { recursive: true, force: true });
   fs.mkdirSync(folder, { recursive: true });
-  const file = await net.fetch(`${RELEASE}/VorTuber-Setup.exe`, { cache: 'no-store', signal: AbortSignal.timeout(30 * 60000) });
+  const file = await net.fetch(`${RELEASE}/${PACKAGE}`, { cache: 'no-store', signal: AbortSignal.timeout(30 * 60000) });
   if (!file.ok) throw new Error(`GitHub answered ${file.status}`);
-  const setup = path.join(folder, 'setup.exe');
+  const setup = path.join(folder, SETUP);
   const total = Number(file.headers.get('content-length')) || 120e6;
   let done = 0;
   const count = new Transform({ transform(part, _, next) { done += part.length; onProgress(Math.min(1, done / total)); next(null, part); } });
@@ -84,18 +95,34 @@ async function getInstaller(data, onProgress) {
 let onProgress = () => {};
 const newInstaller = (data) => (getting ||= getInstaller(data, (p) => onProgress(p)).finally(() => { getting = null; }));
 
+// Unpacks the new Mac app, and gives its path once it's complete.
+async function unpackMac(zip, folder) {
+  const run = promisify(execFile);
+  const into = path.join(folder, 'new');
+  fs.rmSync(into, { recursive: true, force: true });
+  await run('/usr/bin/ditto', ['-x', '-k', zip, into]);
+  const name = fs.readdirSync(into).find((n) => n.endsWith('.app'));
+  if (!name) throw new Error('there is no app in it');
+  await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', path.join(into, name)]);
+  return path.join(into, name);
+}
+// Waits until this app is closed, puts the new one in its place and opens it. If that fails, the old one comes back.
+const SWAP = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; rm -rf "$4"; if mv "$2" "$4"; then mv "$3" "$2" && rm -rf "$4" || { rm -rf "$2"; mv "$4" "$2"; }; fi; exec "$5" "$2"';
+const swapMac = (bundle, fresh, pid = process.pid, open = '/usr/bin/open') => ['/bin/sh', ['-c', SWAP, 'sh', String(pid), bundle, fresh, path.join(path.dirname(fresh), 'old.app'), open]];
+
 // Runs the installer that is ready, which opens VorTuber again when it's done. An installer gets two tries.
 async function install(data) {
   if (!canReplace()) return false;
   const folder = path.join(data, 'installer');
-  const setup = path.join(folder, 'setup.exe');
+  const setup = path.join(folder, SETUP);
   const ready = readJson(path.join(folder, 'ready.json'));
   try {
     if (!(ready.built > builtAt()) || await hashOf(setup) !== ready.sha256) { fs.rmSync(folder, { recursive: true, force: true }); return false; }
     if (ready.tries >= 2) return false;
     fs.writeFileSync(path.join(folder, 'ready.json'), JSON.stringify({ ...ready, tries: ready.tries + 1 }));
+    const [program, words] = MAC ? swapMac(macApp(), await unpackMac(setup, folder)) : [setup, ['--updated', '--force-run']];
     await new Promise((ok, no) => {
-      const run = spawn(setup, ['--updated', '--force-run'], { detached: true, stdio: 'ignore' });
+      const run = spawn(program, words, { detached: true, stdio: 'ignore' });
       run.once('spawn', () => { run.unref(); ok(); });
       run.once('error', no);
     });
@@ -103,7 +130,15 @@ async function install(data) {
   } catch { return false; } // open the version that's here
 }
 
+// A Mac app only updates itself and keeps its permissions when it's in Applications.
+async function moveToApplications() {
+  if (!MAC || !app.isPackaged || process.env.VORTUBER_DATA || app.isInApplicationsFolder()) return false;
+  const { response } = await dialog.showMessageBox({ type: 'question', message: 'Move VorTuber to Applications?', detail: 'It can only update itself from there.', buttons: ['Move it', 'Not now'], defaultId: 0, cancelId: 1 });
+  try { return response === 0 && app.moveToApplicationsFolder(); } catch { return false; }
+}
+
 async function start({ dir, data, newest = askGitHub }) {
+  if (await moveToApplications()) return new Promise(() => {}); // it opens again from there
   // main.js still shows its little window here, so the progress goes there.
   const box = BrowserWindow.getAllWindows()[0];
   let shown = '';
@@ -128,12 +163,18 @@ async function start({ dir, data, newest = askGitHub }) {
   // The control page may use the camera, the mic and copying. Nothing else may.
   const ALLOWED = ['media', 'clipboard-sanitized-write'];
   const ours = (url) => { try { return new URL(url).origin === PAGE; } catch { return false; } };
-  session.defaultSession.setPermissionRequestHandler((contents, what, answer, info) => answer(ALLOWED.includes(what) && ours(info.requestingUrl || contents.getURL())));
+  session.defaultSession.setPermissionRequestHandler((contents, what, answer, info) => {
+    const ok = ALLOWED.includes(what) && ours(info.requestingUrl || contents.getURL());
+    if (!MAC || !ok || what !== 'media' || process.env.VORTUBER_DATA) return answer(ok);
+    // macOS asks you itself, the first time.
+    Promise.all((info.mediaTypes || []).map((type) => systemPreferences.askForMediaAccess(type === 'video' ? 'camera' : 'microphone'))).then((all) => answer(all.every(Boolean)), () => answer(false));
+  });
   session.defaultSession.setPermissionCheckHandler((contents, what, origin) => ALLOWED.includes(what) && ours(origin));
 
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${PAGE}/*`] }, (request, answer) => answer({ requestHeaders: { ...request.requestHeaders, 'X-VorTuber': KEY } }));
 
-  Menu.setApplicationMenu(null);
+  // On a Mac, copying and pasting only work with a menu that has them.
+  Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null);
   const icon = nativeImage.createFromPath(path.join(dir, 'desktop', 'icon.png'));
   const win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 560, minHeight: 480, show: false, backgroundColor: '#151617', title: `${NAME} ${app.getVersion()}`, icon,
@@ -161,7 +202,10 @@ async function start({ dir, data, newest = askGitHub }) {
     const busy = await win.webContents.executeJavaScript("['camToggle', 'micToggle', 'recToggle'].some((id) => document.getElementById(id).getAttribute('aria-pressed') === 'true') || !!document.querySelector('#vrToggle.live')").catch(() => true);
     if (!busy) restart();
   };
-  const tray = new Tray(icon.resize({ width: 32, height: 32, quality: 'best' }));
+  const small = (size) => icon.resize({ width: size, height: size, quality: 'best' });
+  const trayIcon = MAC ? nativeImage.createEmpty() : small(32);
+  if (MAC) for (const scaleFactor of [1, 2]) trayIcon.addRepresentation({ scaleFactor, width: 18 * scaleFactor, height: 18 * scaleFactor, buffer: small(18 * scaleFactor).toPNG() });
+  const tray = new Tray(trayIcon);
   tray.setToolTip(`${NAME} ${app.getVersion()}`);
   const menu = (label) => tray.setContextMenu(Menu.buildFromTemplate([
     { label: `Open ${NAME}`, click: show },
@@ -170,7 +214,7 @@ async function start({ dir, data, newest = askGitHub }) {
     { label: 'Quit', click: () => app.quit() },
   ]));
   menu('Restart and update');
-  tray.on('click', show);
+  if (!MAC) tray.on('click', show); // on a Mac a click opens the menu
 
   // Closing the window leaves everything running.
   let told = false;
@@ -186,7 +230,7 @@ async function start({ dir, data, newest = askGitHub }) {
     if (quitting) return;
     e.preventDefault();
     win.hide();
-    if (!told) tray.displayBalloon({ title: `${NAME} is still running`, content: 'Your camera and mic stay on if you turned them on. Right-click this icon to quit.', icon });
+    if (!told && !MAC) tray.displayBalloon({ title: `${NAME} is still running`, content: 'Your camera and mic stay on if you turned them on. Right-click this icon to quit.', icon });
     told = true;
   });
   app.on('will-quit', () => tray.destroy());
@@ -225,7 +269,8 @@ async function start({ dir, data, newest = askGitHub }) {
   // A reload while the page is still opening is fine.
   await win.loadURL(`${PAGE}/`).catch((err) => { if (err.code !== 'ERR_ABORTED') throw err; });
   show();
+  app.on('activate', show); // a click on it in the Dock
   return { show: openAgain, win };
 }
 
-module.exports = { start };
+module.exports = { start, unpackMac, swapMac };

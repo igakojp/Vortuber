@@ -365,11 +365,13 @@
       <input id="groupName" type="text" maxlength="40" autocomplete="off" spellcheck="false">
       <div class="row in">
         <button id="groupInvite">Copy code</button>
+        <button id="groupLock" hidden>Lock</button>
         <button id="groupLeave">Leave</button>
       </div>
+      <p id="groupLocked" class="note" aria-live="polite" hidden></p>
       <p id="groupState" class="note" aria-live="polite"></p>
       <ul id="people" class="people"></ul>
-      <p class="note">The others see how your avatar moves and, while <b>Keyboard</b> is on, which keys you press. Before you type a password, turn on <b>Hide which keys I press</b> in the Keyboard tab. Anyone with the code can join.</p>
+      <p class="note">The others see how your avatar moves and, while <b>Keyboard</b> is on, which keys you press. Before you type a password, turn on <b>Hide which keys I press</b> in the Keyboard tab. Anyone with the code can join, unless the group is locked.</p>
       <label class="check"><span>Join again when VorTuber opens</span><input id="groupAuto" type="checkbox"></label>
     </div>
 
@@ -466,7 +468,7 @@
   <h2 id="warnTitle" tabindex="-1" autofocus>Your friends can read what you type</h2>
   <p id="warnMain" class="danger">While <b>Keyboard</b> is on, everyone in the group sees which keys you press, passwords too. Turn on <b>Hide which keys I press</b> in the Keyboard tab first, and they see random keys.</p>
   <ul>
-    <li><b>Anyone with the code can join.</b> Only give it to people you trust. Don't post it in public or show it on stream.</li>
+    <li><b>Anyone with the code can join</b> until the group's owner locks it. Only give it to people you trust. Don't post it in public or show it on stream.</li>
     <li><b>They see</b> your avatar and its name, how it moves, and when you talk, type or use the mouse.</li>
     <li><b>They don't get</b> your IP address, your camera picture or your voice.</li>
     <li><b>VorTuber's server</b> passes everything on. It needs your IP address for that, like every website, but it doesn't save it or show it to the group. It can't read what's sent, because that's encrypted with the group's code.</li>
