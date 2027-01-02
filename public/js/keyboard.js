@@ -126,10 +126,23 @@ const FORMS = {
   75: { width: 330, back: 17, palm: false, buttons: [], lamps: [] },
   60: { width: 311, back: 41, palm: false, buttons: [], lamps: [] },
   9: { width: 3 * U + 23, back: 77, palm: false, buttons: [], lamps: [] },
+  // The two for rhythm games, measured from photos. Their caps are blank and stand high on see-through switches.
+  7: { width: 6 * U + 4.6, back: 94.5, palm: false, buttons: [], lamps: [], corner: 3, high: 16.5, knobs: [{ x: 0.742 * (6 * U + 4.6), y: -9, z: PLATE, r: 1.5, long: 4 }] },
+  4: { width: 4.75 * U + 15, back: 134, palm: false, buttons: [], lamps: [], corner: 5, high: 17, cable: 3 + 2.375 * U,
+    knobs: [{ x: 4.75 * U + 8.5, y: 0, z: 145.5, r: 2.6, long: 5, up: true }, { x: 5.5, y: -8, z: PLATE, r: 2.2, long: 1 }, { x: 4.75 * U + 9, y: -8, z: PLATE, r: 2.2, long: 1 }] },
 };
 
-// The small one has 9 keys, and you choose which ones.
-export const PAD_KEYS = ['10', '11', '12', '1e', '1f', '20', '2c', '2d', '2e'];
+// The small ones only have a few keys, and you choose which ones. usual: those they start with. rest: where the hands wait.
+// lift: how high the caps float above the case. taper: how much narrower they get toward the top.
+const HIGH = { h: 15, slope: 0.03, lift: 5.5, taper: 0.6 };
+export const PADS = {
+  9: { usual: ['10', '11', '12', '1e', '1f', '20', '2c', '2d', '2e'], rest: [3, 5], place: (i) => ({ row: ROWS[3 + Math.floor(i / 3)], x: 11.5 + ((i % 3) + 0.5) * U, hand: ['left', 'any', 'right'][i % 3] }) },
+  7: {
+    usual: ['1f', '20', '21', '24', '25', '26', '39'], rest: [1, 4], blank: true,
+    place: (i) => (i < 6 ? { row: { ...HIGH, z: 107.1 }, x: 2.3 + (i + 0.5) * U, hand: i < 3 ? 'left' : 'right' } : { row: { ...HIGH, z: 147.1 }, x: 2.3 + 3 * U, wide: 6, hand: 'any' }),
+  },
+  4: { usual: ['20', '21', '24', '25'], rest: [0, 3], blank: true, place: (i) => ({ row: { ...HIGH, z: 145.5, h: 15.5, taper: 1 }, x: 3 + [0.5, 1.5, 3.25, 4.25][i] * U, hand: i < 2 ? 'left' : 'right' }) },
+};
 const MORE_KEYS = { 76: 'F24', e010: 'PREV', e019: 'NEXT', e020: 'MUTE', e022: 'PLAY', e024: 'STOP', e02e: 'VOL|-', e030: 'VOL|+' };
 for (let i = 0; i < 11; i++) MORE_KEYS[(0x64 + i).toString(16)] = `F${13 + i}`;
 function legendOf(code, language) {
@@ -148,12 +161,13 @@ export function keyName(code, language) {
   return pad ? `Num ${parts[0]}` : parts.at(-1) || 'Key';
 }
 
-function layout(form, language, pad = PAD_KEYS) {
+function layout(form, language, chosen = []) {
   const print = LANGUAGES[language] || LANGUAGES.us;
-  if (form === '9') {
-    return pad.map((code, i) => {
-      const row = ROWS[3 + Math.floor(i / 3)];
-      return { code, legend: legendOf(code, language), wide: 1, tall: 1, row, x: 11.5 + ((i % 3) + 0.5) * U, z: row.z, hand: ['left', 'any', 'right'][i % 3] };
+  const pad = PADS[form];
+  if (pad) {
+    return pad.usual.map((usual, i) => {
+      const code = chosen[i] || usual, at = pad.place(i);
+      return { code, legend: pad.blank ? '' : legendOf(code, language), blank: pad.blank, wide: 1, tall: 1, z: at.row.z, ...at };
     });
   }
   const keys = [];
@@ -295,11 +309,14 @@ function addKey(shape, key, light) {
   const hx = (wide * U - 0.9) / 2;
   const hz = (tall * U - 0.9) / 2;
   const foot = [x - hx, z - hz, x + hx, z + hz];
-  const rim = inset(foot, 2.5, 1.5, 3.2);
-  const top = inset(foot, 3.3, 2.2, 4);
+  const { lift = 0, taper = 1 } = row; // how high its lower edge is
+  const inner = (side, back, front) => inset(foot, side * taper, back * taper, front * taper);
+  const rim = inner(2.5, 1.5, 3.2);
+  const top = inner(3.3, 2.2, 4);
+  const round = lift ? 2.4 : 1.7;
   const mx = (top[0] + top[2]) / 2;
   const mz = (top[1] + top[3]) / 2;
-  const bar = key.code === '39';
+  const bar = key.blank ? wide > 4 : key.code === '39';
   // The tall Enter: a quarter key narrower in its lower row.
   const cut = tall > 1 && wide > 1 ? (side, front) => [x - hx + 0.25 * U + side, z - front] : () => undefined;
   // The tops are hollow from side to side, like the bottom of a finger. The space bar bulges instead.
@@ -312,19 +329,29 @@ function addKey(shape, key, light) {
   key.at = { x: mx, z: cut(0, 0) ? mz - U / 2 : mz };
   key.top = y(key.at.x, key.at.z);
   key.part = shape.add([
-    { rect: foot, r: 1.2, notch: cut(0, 0), y: 1.2, shade: 0.3, bleed: 1 },
-    { rect: inset(foot, 1.7, 1, 2.1), r: 1.5, y: (px, pz) => row.h * 0.62 - (pz - mz) * row.slope * 0.6, notch: cut(1.7, 2.1), shade: 0.6, bleed: 0.25 },
-    { rect: rim, r: 1.6, y: (px, pz) => row.h - 0.9 - (pz - mz) * row.slope, notch: cut(2.5, 3.2), shade: 0.8 },
-    { rect: inset(foot, 2.8, 1.8, 3.5), r: 1.7, y: (px, pz) => row.h - 0.25 - (pz - mz) * row.slope, notch: cut(2.8, 3.5), shade: 1.3 },
-    { rect: top, r: 1.7, y, notch: cut(3.3, 4), shade: 1.12, smooth: true },
-    ...Shape.fill(top, 1.7, y, 1, [0.85, 0.6, 0.3, 0], cut(3.3, 4)),
+    { rect: foot, r: round - 0.5, notch: cut(0, 0), y: 1.2 + lift, shade: lift ? 0.6 : 0.3, bleed: lift ? 0.5 : 1 },
+    { rect: inner(1.7, 1, 2.1), r: round - 0.2, y: (px, pz) => lift + (row.h - lift) * 0.62 - (pz - mz) * row.slope * 0.6, notch: cut(1.7, 2.1), shade: lift ? 0.85 : 0.6, bleed: lift ? 0 : 0.25 },
+    { rect: rim, r: round - 0.1, y: (px, pz) => row.h - 0.9 - (pz - mz) * row.slope, notch: cut(2.5, 3.2), shade: 0.8 },
+    { rect: inner(2.8, 1.8, 3.5), r: round, y: (px, pz) => row.h - 0.25 - (pz - mz) * row.slope, notch: cut(2.8, 3.5), shade: 1.3 },
+    { rect: top, r: round, y, notch: cut(3.3, 4), shade: 1.12, smooth: true },
+    ...Shape.fill(top, round, y, 1, [0.85, 0.6, 0.3, 0], cut(3.3, 4)),
   ], light);
   // The little bars on F and J that fingers find their place with.
-  if (key.code === '21' || key.code === '24') {
+  if (!key.blank && (key.code === '21' || key.code === '24')) {
     const bar = [mx - 2.2, top[3] - 2.3, mx + 2.2, top[3] - 1.2];
     const h = (px, pz) => y(mx, pz) + 0.45;
     key.part.count += shape.add([{ rect: bar, r: 0.4, y: (px, pz) => h(px, pz) - 0.7, shade: 0.9 }, { rect: inset(bar, 0.25), r: 0.25, y: h, shade: 1.5, smooth: true }, ...Shape.fill(inset(bar, 0.25), 0.25, h, 1.5, [0])], light).count;
   }
+}
+
+// A switch with a see-through housing, for caps that stand high.
+function addSwitch(shape, { x, z }, light) {
+  const foot = [x - 7.8, z - 7.8, x + 7.8, z + 7.8], body = inset(foot, 1), top = inset(foot, 2.6);
+  shape.add([
+    { rect: foot, r: 0.8, y: 0, shade: 0.7, bleed: 0.8 }, { rect: foot, r: 0.8, y: 1.3, shade: 1, bleed: 1, sharp: true },
+    { rect: body, r: 0.8, y: 1.3, shade: 0.7, bleed: 0.75, sharp: true }, { rect: body, r: 0.8, y: 3.4, shade: 1, bleed: 1 },
+    { rect: top, r: 0.8, y: 7.5, shade: 0.8, bleed: 0.9 }, { rect: inset(top, 5), r: 0.1, y: 7.5, shade: 0.8, bleed: 0.9 },
+  ], light);
 }
 
 function addButton(shape, { x, z, half = 7.2, deep = 7.2 }, light) {
@@ -338,11 +365,11 @@ function addButton(shape, { x, z, half = 7.2, deep = 7.2 }, light) {
   ], light);
 }
 
-function caseShape({ width, back: first, palm: rest }) {
+function caseShape({ width, back: first, palm: rest, corner = 7 }) {
   const shape = new Shape();
   const steps = [0.9, 0.75, 0.5, 0.25, 0];
   const plate = [0, first, width, PLATE];
-  const back = rest ? [9, 9, 0.8, 0.8] : [7, 7, 7, 7];
+  const back = rest ? [9, 9, 0.8, 0.8] : [corner, corner, corner, corner];
   const edge = rest ? 0 : 3; // without a palm rest the front is a normal edge
   shape.add([
     { rect: inset(plate, 3, 3, edge), r: back, y: -17, shade: 0.5 },
@@ -441,7 +468,15 @@ function paintLegends(keys, buttons) {
   ctx.lineJoin = 'round';
   ctx.lineWidth = 0.65;
   ctx.fillStyle = ctx.strokeStyle = '#fff';
-  for (const key of keys) writeLegend(ctx, key);
+  for (const key of keys) {
+    if (!key.blank) { writeLegend(ctx, key); continue; }
+    // A cap without a letter lets light through where the lamp is: at the back, or in the middle of a long one.
+    const z = key.wide > 4 ? key.z : key.z - 6, r = key.wide > 4 ? 17 : 18, soft = ctx.createRadialGradient(key.x, z, 0, key.x, z, r);
+    soft.addColorStop(0, '#0000ff'); soft.addColorStop(0.45, '#0000b4'); soft.addColorStop(1, '#000000');
+    ctx.fillStyle = soft;
+    ctx.fillRect(key.x - Math.min(r, (key.wide * U) / 2), key.z - U / 2, Math.min(r * 2, key.wide * U), U);
+    ctx.fillStyle = '#fff';
+  }
   for (const b of buttons) ICONS[b.icon](ctx, b.x, b.z, 2);
   return c;
 }
@@ -546,7 +581,8 @@ export const EFFECT_USES = {
 // Every key has a column in the `lights` picture: its light in the first row, and in the second row the color of its
 // plastic, with whether that is pale.
 // Letters take the color of their key's light, which also leaks out around the bottom of the key.
-function lightShader(uniforms) {
+// housing: for the switches, which have a color of their own.
+function lightShader(uniforms, housing) {
   return (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `attribute float light;
@@ -565,9 +601,13 @@ function lightShader(uniforms) {
       varying vec4 vCap;
       varying float vBleed;
       ${shader.fragmentShader}`.replace('#include <emissivemap_fragment>', `
-      float letter = texture2D(emissiveMap, vEmissiveMapUv).r;
+      vec3 print = texture2D(emissiveMap, vEmissiveMapUv).rgb;
+      float letter = print.r;
       // Unlit, letters are grey on dark keys and black on pale ones. White light doesn't show on pale keys.
-      diffuseColor.rgb = mix(diffuseColor.rgb * vCap.rgb, vec3(mix(0.22, 0.02, vCap.a)), letter);
+      ${housing ? '' : `diffuseColor.rgb = mix(diffuseColor.rgb * vCap.rgb, vec3(mix(0.22, 0.02, vCap.a)), letter);
+      // Pale caps without a letter take on the color of the lamp below them.
+      float most = max(vLight.r, max(vLight.g, vLight.b));
+      diffuseColor.rgb *= mix(vec3(1.0), vLight / max(most, 0.001), min(1.0, max(0.0, print.b - print.r) * vCap.a * most * bright * 0.85));`}
       float strong = max(vLight.r, max(vLight.g, vLight.b)) - min(vLight.r, min(vLight.g, vLight.b));
       totalEmissiveRadiance = vLight * bright * (letter * mix(1.0, 0.4 * strong, vCap.a) + vBleed * vBleed * leak);`);
   };
@@ -579,13 +619,15 @@ const ownLight = (shader) => {
 };
 
 // The light that lands on the plate around the keys. One soft square per key, added on top of the case.
-function glowMesh(keys, uniforms) {
+// Under a high cap only the switch shines, and never past the edge of the case.
+function glowMesh(keys, uniforms, { width, back }) {
   const pos = [], from = [], half = [], light = [], index = [];
   const reach = 9;
   keys.forEach((k, i) => {
-    const hx = (k.wide * U) / 2 - 1, hz = (k.tall * U) / 2 - 1;
+    const hx = k.blank ? 5 : (k.wide * U) / 2 - 1, hz = k.blank ? 5 : (k.tall * U) / 2 - 1;
+    const within = (v, from, to) => (k.blank ? Math.min(to - 0.8, Math.max(from + 0.8, v)) : v);
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const dx = sx * (hx + reach), dz = sz * (hz + reach);
+      const dx = within(k.x + sx * (hx + reach), 0, width) - k.x, dz = within(k.z + sz * (hz + reach), back, PLATE) - k.z;
       pos.push(k.x + dx, 0.3, k.z + dz); from.push(dx, dz); half.push(hx, hz); light.push(i);
     }
     const n = i * 4;
@@ -690,11 +732,12 @@ export function drawKeyboard({ form = 'full', language = 'us', look = null }) {
   const parts = FORMS[form];
   const keys = layout(form, language);
   const front = parts.palm ? DEPTH : PLATE;
+  const line = parts.corner ? 2 : 5;
   const n = (v) => Math.round(v * 10) / 10;
   const box = (x, z, w, h, r, extra) => `<rect x="${n(x)}" y="${n(z)}" width="${n(w)}" height="${n(h)}" rx="${r}" ${extra}/>`;
   const at = `viewBox="0 ${parts.back} ${parts.width} ${front - parts.back}" aria-hidden="true"`;
   if (!look) {
-    return `<svg ${at}>${box(3, parts.back + 3, parts.width - 6, front - parts.back - 6, 10, 'fill="none" stroke="currentColor" stroke-width="5"')}${
+    return `<svg ${at}>${box(line / 2, parts.back + line / 2, parts.width - line, front - parts.back - line, parts.corner || 10, `fill="none" stroke="currentColor" stroke-width="${line}"`)}${
       keys.map((k) => box(k.x - (k.wide * U) / 2 + 2, k.z - (k.tall * U) / 2 + 2, k.wide * U - 4, k.tall * U - 4, 2, 'fill="currentColor"')).join('')}</svg>`;
   }
   const s = keys.find((k) => k.code === '22');
@@ -714,11 +757,11 @@ export function createKeyboard({ form = 'full', language = 'us', pad, reflection
   const shown = FORMS[form] ? form : 'full';
   const parts = FORMS[shown];
   const keys = layout(shown, language, pad);
-  const small = shown === '9';
+  const small = PADS[shown];
   const front = parts.palm ? DEPTH : PLATE;
   const half = (front - parts.back) / 2;
   const midZ = (front + parts.back) / 2;
-  const edge = edgePoints(-0.4, parts.back - 0.4, parts.width + 0.4, front + 0.4, 9.4).map((p) => ({ ...p, litAt: -1e9 }));
+  const edge = edgePoints(-0.4, parts.back - 0.4, parts.width + 0.4, front + 0.4, (parts.corner || 9) + 0.4).map((p) => ({ ...p, litAt: -1e9 }));
   const extra = { down: false, until: 0, depth: 0, litAt: -1e9 };
   const buttons = parts.buttons.map((b) => ({ ...b, ...extra, hand: 'right', at: { x: b.x, z: b.z }, top: 2.4 }));
   const lit = [...keys, ...buttons, ...edge];
@@ -747,23 +790,33 @@ export function createKeyboard({ form = 'full', language = 'us', pad, reflection
   const body = new THREE.Mesh(caseShape(parts), new THREE.MeshStandardMaterial({ color: '#28292c', map: texture(paintCase(keys, parts)), roughness: 0.64, envMap: reflections, envMapIntensity: 0.4, vertexColors: true }));
   body.material.onBeforeCompile = ownLight;
 
+  // What the high caps stand on.
+  const switches = new Shape();
+  keys.forEach((key, i) => { if (key.row.lift) addSwitch(switches, key, i); });
+  const housings = switches.index.length ? new THREE.Mesh(switches.build(), new THREE.MeshStandardMaterial({ color: '#62656e', roughness: 0.3, envMap: reflections, envMapIntensity: 0.6, vertexColors: true, emissive: '#ffffff', emissiveMap: texture(document.createElement('canvas')) })) : null;
+  if (housings) { const inside = lightShader(uniforms, true); housings.material.onBeforeCompile = (shader) => { inside(shader); ownLight(shader); }; }
+
   // The cable leaves at the back and tucks in under the keyboard.
   const rubber = new THREE.MeshStandardMaterial({ color: '#141415', roughness: 0.8 });
-  const route = [[330, -7, 2], [330, -7, -15], [330, -9, -22], [330, -16, -24], [330, -20, -14], [330, -20, 40]].map((p) => new THREE.Vector3(...p));
+  const route = [[330, -7, 2], [330, -7, -15], [330, -9, -22], [330, -16, -24], [330, -20, -14], [330, -20, Math.min(40, front - parts.back - 8)]].map((p) => new THREE.Vector3(...p));
   const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(route), 24, 2, 8), rubber);
   const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 4, 16, 12).rotateX(-Math.PI / 2).translate(330, -7, -7), rubber);
 
-  const exit = [shown === 'full' ? 0 : parts.width / 2 - 330, 0, parts.back];
+  const exit = [shown === 'full' ? 0 : (parts.cable || parts.width / 2) - 330, 0, parts.back];
   for (const m of [cable, sleeve]) m.geometry.translate(...exit);
 
-  const glow = glowMesh(keys, uniforms);
+  const glow = glowMesh(keys, uniforms, parts);
   const strip = stripMesh(edge, keys.length + parts.buttons.length, uniforms);
-  const solid = [caps, body, cable, sleeve, glow, strip];
+  const knobs = (parts.knobs || []).map(({ x, y, z, r, long, up }) => {
+    const knob = new THREE.CylinderGeometry(r, r, long, 16);
+    return new THREE.Mesh((up ? knob : knob.rotateX(Math.PI / 2)).translate(x, y, z), rubber);
+  });
+  const solid = [caps, body, cable, sleeve, glow, strip, ...knobs, ...(housings ? [housings] : [])];
   const group = new THREE.Group();
   const shadows = [0, 1].map(() => shadowMesh(parts.width / 2, half));
   group.add(...shadows);
   for (const m of solid) { m.position.set(-parts.width / 2, 0, -midZ); m.frustumCulled = false; group.add(m); }
-  for (const m of [caps, body, cable, sleeve]) m.castShadow = m.receiveShadow = true;
+  for (const m of [caps, body, cable, sleeve, ...knobs]) m.castShadow = m.receiveShadow = true;
 
   const spill = [0, 1, 2].map(() => new THREE.Color());
   return {
@@ -771,10 +824,10 @@ export function createKeyboard({ form = 'full', language = 'us', pad, reflection
     half, // from its middle to its front edge
     aside: small ? 0 : parts.width / 2 - LEFT - 7 * U, // from the middle of the letters to the middle of the keyboard
     halfWidth: parts.width / 2,
-    small,
-    rest: small ? [keys[3], keys[5]] : ['20', '25'].map((code) => byCode.get(code)), // where the hands wait: D and K
+    small: !!small,
+    rest: small ? small.rest.map((i) => keys[i]) : ['20', '25'].map((code) => byCode.get(code)), // where the hands wait: D and K
     // The key to press for a code. Every code gets one: a key this keyboard doesn't have uses the closest one.
-    // The one with 9 keys only has those. hidden: any of them will do.
+    // The small ones only have their own. hidden: any of them will do.
     find(code, hidden) {
       if (small) return byCode.get(code) || (hidden ? keys[parseInt(code, 16) % keys.length] : undefined);
       for (let i = 0; code && i < 4; i++, code = SAME_AS[code]) if (byCode.has(code)) return byCode.get(code);
@@ -808,7 +861,7 @@ export function createKeyboard({ form = 'full', language = 'us', pad, reflection
       const m = shadows[i];
       m.visible = !!point;
       if (!point) return;
-      m.position.set(point.x, 12.4, point.z);
+      m.position.set(point.x, parts.high || 12.4, point.z);
       m.material.uniforms.at.value.set(point.x, point.z);
       m.material.uniforms.dark.value = 0.3 * Math.max(0, 1 - Math.max(0, point.y - 10) / 160);
     },
@@ -829,7 +882,7 @@ export function createKeyboard({ form = 'full', language = 'us', pad, reflection
       body.material.color.set(want.caseColor);
       const plastic = [want.keyColor, want.sideColor, want.enterColor].map((c) => new THREE.Color(c));
       lit.forEach((k, i) => {
-        const c = plastic[ENTER_KEYS.has(k.code) ? 2 : SIDE_KEYS.has(k.code) || !k.row ? 1 : 0];
+        const c = plastic[k.blank ? 0 : ENTER_KEYS.has(k.code) ? 2 : SIDE_KEYS.has(k.code) || !k.row ? 1 : 0];
         lights.image.data.set([c.r, c.g, c.b, c.r * 0.3 + c.g * 0.6 + c.b * 0.1 > 0.18 ? 1 : 0], (lit.length + i) * 4);
       });
       strip.visible = !!want.strip && want.effect !== 'off';

@@ -160,7 +160,7 @@
   </section>
 
   <section id="page-keys" role="tabpanel" aria-labelledby="tab-keys">
-    <h2>Keyboard <button class="reset" data-reset="keyLights keyForm keyPad keyLanguage keyEffect keyColor keyColor2 keySpeed keyBright keyGlow keyStrip keyCase keyCaps keySides keyEnter keySize keySide keyHeight keyTurned">Reset</button></h2>
+    <h2>Keyboard <button class="reset" data-reset="keyLights keyForm keyPad keyPad7 keyPad4 keyLanguage keyEffect keyColor keyColor2 keySpeed keyBright keyGlow keyStrip keyCase keyCaps keySides keyEnter keySize keySide keyHeight keyTurned">Reset</button></h2>
     <p id="keyOffNote" class="note">The keyboard is off. <button id="keyOnHere" class="link">Turn it on</button></p>
     <label class="check"><span>Hide which keys I press</span><input id="keyHide" type="checkbox"></label>
     <p class="note">Viewers could read what you type. Turn this on, or the keyboard off, before you type a password.</p>
@@ -174,11 +174,13 @@
       <button value="tkl">No number pad</button>
       <button value="75">Compact</button>
       <button value="60">Small</button>
+      <button value="7">6 keys and a bar</button>
+      <button value="4">4 keys</button>
       <button value="9">9 keys</button>
     </div>
     <div id="padBox" hidden>
-      <p class="note">Click a key, then press the one you want there on your keyboard. The avatar only presses these 9.</p>
-      <div id="keyPad" class="pad" role="group" aria-label="The 9 keys"></div>
+      <p class="note">Click a key, then press the one you want there on your keyboard. The avatar only presses these.</p>
+      <div id="keyPad" class="pad" role="group" aria-label="Its keys"></div>
     </div>
     <label class="field" for="keyLanguage">Letters</label>
     <select id="keyLanguage">

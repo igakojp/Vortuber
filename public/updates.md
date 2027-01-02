@@ -3,7 +3,7 @@
 ## 2 January 2027
 
 - New: VorTuber updates by itself while you're not using it
-- New: A small keyboard with 9 keys, and you choose which ones
+- New: Keypads for rhythm games with 4 keys, or 6 and a bar, and one with 9. You choose which keys they have
 - New: Groups of up to 12 people, and the owner picks the limit
 - New: Your avatar can crouch when you do. Turn it on in Movement
 - New: VorTuber for Mac

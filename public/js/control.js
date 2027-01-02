@@ -1,6 +1,6 @@
 // VorTuber control page: pick an avatar and a camera, track the body, and drive the preview + OBS overlays.
 import { createStage, searchUsers, fetchOutfit, tidyOutfit } from './avatar.js';
-import { drawKeyboard, keyName, EFFECT_USES, PAD_KEYS } from './keyboard.js';
+import { drawKeyboard, keyName, EFFECT_USES, PADS } from './keyboard.js';
 import { scanOf } from './shortcut.js';
 import { drawMouse, mouseParts, MOUSE_TYPES } from './mouse.js';
 import { createTracker, SKELETON, HAND_LINES } from './tracker.js';
@@ -19,7 +19,7 @@ const defaults = {
   framing: 'full', zoom: 1, lift: 0, across: 0,
   sitting: false, sitKeys: null, chair: 'gaming', chairColor: '#7c4dd6',
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
-  keyForm: 'full', keyPad: PAD_KEYS, keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
+  keyForm: 'full', keyPad: PADS[9].usual, keyPad7: PADS[7].usual, keyPad4: PADS[4].usual, keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
   keyLights: true, keyMouseLights: true, keyMouseEffect: 'same',
   keyMouse: true, keyMouseArea: 'all', keyMouseLeft: false, keyMouseArm: 'type', keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
   vr: false, vrTurn: false,
@@ -94,8 +94,9 @@ let vrLive = false;
 let vrMet = false; // you wore the headset since VR started
 let keysAway = false; // VR turned the keyboard off
 const keysShown = () => S.keys && !keysAway;
+const padId = () => ({ 7: 'keyPad7', 4: 'keyPad4' }[S.keyForm] || 'keyPad'); // where the keys of a small one are kept
 const keyboardOf = () => ({
-  on: keysShown(), size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage, pad: S.keyPad, hidden: S.keyHide,
+  on: keysShown(), size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage, pad: S[padId()], hidden: S.keyHide,
   effect: S.keyLights ? S.keyEffect : 'off', mouseEffect: S.keyMouseLights ? mouseEffect() : 'off', color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
   mouse: S.keyMouse, mouseArea: S.keyMouseArea, mouseLeft: S.keyMouseLeft, mouseArm: S.keyMouseArm,
   mouseBuild: { type: S.mouseType, size: S.mouseSize, long: S.mouseLong, wide: S.mouseWide, tall: S.mouseTall, sides: S.mouseSides, both: S.mouseBoth, top: S.mouseTop, front: S.mouseFront,
@@ -322,6 +323,7 @@ const THEMES = [
   ['Galaxy', 'twinkle', '#e0c4ff', '#4a18c8', true, '#17132a', '#1f1a38', '#2c2350', '#7446dc'],
   ['Honey', 'still', '#ffb52e', '#101828', false, '#232324', '#2a2a2c', '#e5a62a', '#e5a62a'],
   ['Campfire', 'fire', '#ffffff', '#101828', true, '#1b1512', '#211a16', '#2b1f18', '#8a3412'],
+  ['Marshmallow', 'rainbow', '#ffffff', '#101828', false, '#1b1c1f', '#f4f4f4', '#f4f4f4', '#f4f4f4'],
   ['Party', 'confetti', '#ffffff', '#1a1030', true, '#1d1a24', '#262230', '#262230', '#3a2f52'],
 ];
 const themeOf = ([, effect, keyColor, keyColor2, keyStrip, keyCase, keyCaps, keySides, keyEnter]) => ({
@@ -342,7 +344,7 @@ $('keyThemes').replaceChildren(...THEMES.map((t) => {
 }));
 for (const b of $('keyForm').children) b.insertAdjacentHTML('afterbegin', drawKeyboard({ form: b.value }));
 
-// The 9 keys: click one, then press what should be there.
+// The keys of the small ones: click one, then press what should be there.
 let padAt = -1;
 function pickPad(i) {
   padAt = i;
@@ -350,16 +352,22 @@ function pickPad(i) {
   askKeys();
   refresh.keyPad();
 }
-refresh.keyPad = () => {
-  $('padBox').hidden = S.keyForm !== '9';
-  [...$('keyPad').children].forEach((b, i) => { b.textContent = i === padAt ? 'Press…' : keyName(S.keyPad[i], S.keyLanguage); b.classList.toggle('waiting', i === padAt); });
+refresh.keyPad = refresh.keyPad7 = refresh.keyPad4 = () => {
+  const box = $('keyPad'), pad = PADS[S.keyForm];
+  $('padBox').hidden = !pad;
+  if (!pad) return;
+  if (box.dataset.form !== S.keyForm) {
+    box.dataset.form = S.keyForm;
+    if (padAt >= 0) { padAt = -1; recording = false; askKeys(); }
+    box.replaceChildren(...pad.usual.map((_, i) => {
+      const b = document.createElement('button');
+      b.onclick = () => pickPad(i === padAt ? -1 : i);
+      return b;
+    }));
+  }
+  [...box.children].forEach((b, i) => { b.textContent = i === padAt ? (pad.usual.length === 7 && i < 6 ? '…' : 'Press…') : keyName(S[padId()][i], S.keyLanguage); b.classList.toggle('waiting', i === padAt); });
 };
-apply.keyPad = applyKeyboard;
-$('keyPad').replaceChildren(...PAD_KEYS.map((_, i) => {
-  const b = document.createElement('button');
-  b.onclick = () => pickPad(i === padAt ? -1 : i);
-  return b;
-}));
+apply.keyPad = apply.keyPad7 = apply.keyPad4 = applyKeyboard;
 window.addEventListener('keydown', (e) => {
   if (padAt < 0) return;
   e.preventDefault();
@@ -367,11 +375,11 @@ window.addEventListener('keydown', (e) => {
   const code = scanOf(e);
   if (!code) return;
   // A key that is already on it trades places.
-  const pad = [...S.keyPad], was = pad.indexOf(code);
+  const pad = [...S[padId()]], was = pad.indexOf(code);
   if (was >= 0) pad[was] = pad[padAt];
   pad[padAt] = code;
   padAt = -1;
-  change({ keyPad: pad });
+  change({ [padId()]: pad });
   setTimeout(() => { if (padAt < 0) pickPad(-1); }, 400); // once the key is up
 }, true);
 window.addEventListener('blur', () => { if (padAt >= 0) pickPad(-1); });

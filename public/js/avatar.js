@@ -747,7 +747,10 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     // Keep the arms out of each other: the one that isn't pressing makes room.
     if (spots[0] && spots[1]) {
       const over = 0.45 - (spots[1].spot.x - spots[0].spot.x);
-      if (over > 0) {
+      if (over > 0 && board.small && spots[0].down && spots[1].down) { // on a small one both go a little to their own side
+        spots[0].spot.x -= over / 2;
+        spots[1].spot.x += over / 2;
+      } else if (over > 0) {
         const move = neverTypes(0) ? 1 : neverTypes(1) ? 0 : spots[0].down === spots[1].down ? (typists[0].at < typists[1].at ? 0 : 1) : spots[0].down ? 1 : 0;
         spots[move].spot.x += move ? over : -over;
         if (over > 0.05) spots[move].down = false;

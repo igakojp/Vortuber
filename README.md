@@ -94,7 +94,7 @@ In **Movement**, turn on **Make the avatar bug out** and it gets dragged around 
 Click **Keyboard** under the avatar and the avatar presses the keys you press on your real keyboard, in any window.
 A hand the camera can see moves as usual, and a hand it can't see types. Turn off **Track arms** in **Movement** to keep both arms on the keyboard and mouse, while the camera moves only the head and body. The **Keyboard** tab has ready-made styles, and settings for the size, the language on the keys, the lights and the colors.
 
-The smallest size has only **9 keys**, like the little keypads next to a keyboard. Click one of its keys in the **Keyboard** tab, then press the key you want there. The avatar only presses those 9. With **Hide which keys I press** on, it presses a random one of them instead.
+There are also three small keypads: **6 keys and a bar** and **4 keys**, as made for rhythm games, and **9 keys**. Click one of the keys in the **Keyboard** tab, then press the key you want there. The avatar only presses those. For white keys on a black case, pick the style **Marshmallow**. With **Hide which keys I press** on, it presses a random one of them instead.
 
 Under **Lights** you can pick an effect, such as fire, rain, or keys that light up, ripple or heat up when you press them. **Keyboard lights** turns them off.
 
