@@ -36,13 +36,17 @@ const poseShape = all({
   turn: number(-100, 100, 0),
 });
 
+const color6 = (v) => [0, 1, 2, 3, 4, 5].map((i) => color('#f4d03f')(v?.[i]));
+const outfit = all({ body_type: one('male', 'female'), body_colors: color6, shirt_id: itemId, pant_id: itemId, face_id: itemId, accessory_ids: (v) => (Array.isArray(v) ? v : []).slice(0, 40).filter((x) => itemId(x) != null) });
+
 const CHECKS = {
   config: all({
-    userId: itemId, name: text(40), smoothing: number(0, 1, 0.24), talkFace: itemId, glitchWild: number(0.3, 1.5, 1), keyboard,
+    userId: itemId, outfit: (v) => (v && typeof v === 'object' ? outfit(v) : null), name: text(40), smoothing: number(0, 1, 0.24), home: all({ framing: one('full', 'upper'), zoom: number(0.5, 2.5, 1) }), talkFace: itemId, glitchWild: number(0.3, 1.5, 1), keyboard, idle: yes, chair: all({ type: one('gaming', 'stool', 'none'), color: color('#7c4dd6') }),
     expressions: (v) => (Array.isArray(v) ? v : []).slice(0, 40).map(all({ id: text(60), face: itemId, talk: itemId })).filter((x) => x.id && x.face != null),
   }),
   pose: all({ n: number(0, 1e12, 0), pose: (v) => (v ? poseShape(v) : null) }),
   talk: all({ on: yes }),
+  sit: all({ on: yes }),
   expression: all({ id: (v) => (typeof v === 'string' ? v.slice(0, 60) : null) }),
   glitch: all({ seed: (v) => (Number.isFinite(v) ? Math.floor(Math.abs(v)) % 1e15 : null), ms: number(0, 3.6e6, 0) }),
   key: all({ code: (v) => (typeof v === 'string' && /^[0-9a-f]{1,4}$/.test(v) ? v : '39'), down: yes }),

@@ -18,7 +18,7 @@
   // OBS Browser Source page: just the avatar on a transparent background.
   // It gets the avatar choice and live movement from the VorTuber control page (through the local server).
   // Optional URL settings: ?user=123  &framing=upper|full  &zoom=1.2  &who=me or a friend's player number
-  import { createStage } from './js/avatar.js';
+  import { createStage, fetchOutfit, tidyOutfit } from './js/avatar.js';
   import { createLink } from './js/link.js';
   import { createFriendStages, placesOf } from './js/friend-stage.js';
 
@@ -40,9 +40,9 @@
   const shown = () => (!now || onlyMe ? [] : onlyFriend ? now.people.filter((p) => String(p.config.userId) === who).slice(0, 1) : now.together ? now.people : []);
   function place() {
     const all = { ...view, ...fixedView }, list = shown();
-    if (onlyFriend) { friends.show(list.map((p) => [p.id, { ...all, shift: 0 }])); return; }
+    if (onlyFriend) { friends.show(list.map((p) => [p.id, { ...all, across: 0, shift: 0, group: false }])); return; }
     const places = now && placesOf(all, now.place, list.length);
-    stage.setView(places ? places.mine : { ...all, shift: 0 });
+    stage.setView(places ? places.mine : { ...all, shift: 0, group: false });
     friends.show(list.map((p, i) => [p.id, places.friends[i]]));
   }
   function showFriends(m) {
@@ -51,20 +51,31 @@
     if (m) friendTimer = setTimeout(showFriends, 8000, null); // the app is gone
     place();
     for (const p of shown()) {
+      friends.handle(p.id, { type: 'clock', by: p.clock || 0 });
       friends.handle(p.id, p.config);
       friends.handle(p.id, { type: 'expression', id: p.expression });
+      friends.handle(p.id, { type: 'sit', on: p.sit });
       friends.handle(p.id, { type: 'glitch', seed: null, ...p.glitch });
     }
   }
 
-  let currentUser = null;
-  async function showUser(id) {
-    if (id == null || String(id) === String(currentUser)) return;
+  let currentUser = null, worn = '';
+  async function showUser(id, outfit) {
+    const look = outfit ? JSON.stringify(outfit) : '';
+    if (id == null || (String(id) === String(currentUser) && (!look || look === worn))) return;
     currentUser = id;
-    try { await stage.loadUser(id); msg.textContent = ''; }
+    worn = look;
+    try {
+      const got = await (outfit ? stage.loadOutfit(outfit) : stage.loadUser(id));
+      if (got && !worn && currentUser === id) worn = JSON.stringify(tidyOutfit(got));
+      msg.textContent = '';
+    }
     catch (e) { msg.textContent = `VorTuber: ${e.message}`; currentUser = null; }
   }
-  if (fixedUser) showUser(fixedUser);
+  if (fixedUser) {
+    showUser(fixedUser);
+    setInterval(() => fetchOutfit(fixedUser).then((o) => showUser(fixedUser, tidyOutfit(o)), () => {}), 60000);
+  }
   else msg.textContent = 'VorTuber: waiting for the app…';
 
   // After an update of the app this page loads itself again, so nobody has to refresh it in OBS.
@@ -92,6 +103,7 @@
     }
     else if (m.type === 'expression') stage.setExpression(m.id);
     else if (m.type === 'glitch') { glitchAt = m.at; showGlitch(); }
+    else if (m.type === 'sit') stage.setSeat({ on: m.on === true });
     else if (m.type === 'key') stage.pressKey(m.code, m.down);
     else if (m.type === 'mouse' || m.type === 'click' || m.type === 'wheel') stage.useMouse(m);
     else if (m.type === 'config') {
@@ -100,12 +112,14 @@
       stage.setTalkFace(m.talkFace ?? null);
       stage.setExpressions(m.expressions || []);
       stage.setKeyboard(m.keyboard);
+      stage.setIdle(m.idle === true, Number(fixedUser || m.userId) || 0);
+      stage.setSeat(m.chair);
       stage.setSharp(m.sharp || 0);
       friends.setSharp(m.sharp || 0);
       glitchWild = m.glitchWild ?? 1;
       showGlitch();
       tellSize();
-      if (!fixedUser) showUser(m.userId);
+      if (!fixedUser) showUser(m.userId, m.outfit);
     }
   });
   // The app shows how big the source is in OBS.

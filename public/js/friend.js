@@ -4,7 +4,7 @@ import { newCode, findCode } from './friend-meet.js';
 import { createFriendStages, placesOf } from './friend-stage.js';
 
 const $ = (id) => document.getElementById(id);
-const WARNING = 2; // goes up when the warning says something new, so everyone gets to see it
+const WARNING = 3; // goes up when the warning says something new, so everyone gets to see it
 const round = (v) => (typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : Array.isArray(v) ? v.map(round) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, round(x)])) : v);
 async function copy(button, text) {
   const was = button.textContent;
@@ -18,18 +18,20 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   const people = new Map(); // id -> { config, expression, glitch, waiting, timer, problem, hidden }, in the order they came
   const stages = createFriendStages($('stage'), { transparent: true, maxFps: 30 }, (id, text) => { const p = people.get(id); if (p && p.problem !== text) { p.problem = text; render(); } });
   let group = null; // the one you're in
-  let link = null, state = 'off', trouble = 0, waiting = 0;
+  let link = null, state = 'off';
   let configTimer = 0, sentConfig = '';
   // What is on here now, for people who come later.
-  let myTalk = false, myExpression = null, myGlitch = null, myPose = null;
-  let count = 1, poseAt = 0, mouseAt = 0, move = [0, 0];
+  let myTalk = false, myExpression = null, myGlitch = null, mySit = false, myPose = null;
+  let count = 1, poseAt = 0, mouseAt = 0, mouseTimer = 0, myMouse = null, move = [0, 0];
   const held = new Set(); // keys that are down. With "Hide which keys I press" the server already swapped them for others.
 
   const nameOf = (p) => p.config?.name || (p.config?.userId != null ? `Player #${p.config.userId}` : 'Someone');
-  const shown = () => [...people].filter(([, p]) => p.config && !p.hidden);
-  const layout = () => ({ side: S.friendSide, gap: S.friendGap, size: S.friendSize, lift: S.friendLift });
+  if (!S.friendPlaced) { S.friendPlaced = true; S.friendSide = 'same'; save(); } // new: once for everyone, and you can still change it
+  const byTime = ([a, p], [b, q]) => p.since - q.since || (a < b ? -1 : 1);
+  const shown = () => { const list = [...people].filter(([, p]) => p.config && !p.hidden); return S.friendSide === 'same' ? list.sort(byTime) : list; };
+  const layout = () => ({ side: S.friendSide, me: link ? shown().filter(([id, p]) => link.isBefore(id, p.since)).length : 0, gap: S.friendGap, size: S.friendSize, lift: S.friendLift });
   function share() {
-    tell({ type: 'friendstate', together: S.friendTogether, place: layout(), people: shown().map(([id, p]) => ({ id, config: p.config, expression: p.expression, glitch: p.glitch })) });
+    tell({ type: 'friendstate', together: S.friendTogether, place: layout(), people: shown().map(([id, p]) => ({ id, config: p.config, expression: p.expression, sit: p.sit, glitch: p.glitch, clock: p.clock })) });
   }
   function place() {
     const list = shown();
@@ -39,10 +41,12 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     share();
   }
   // Your own view: it makes room while friends are next to you.
-  const myView = (view) => ({ shift: 0, ...(S.friendTogether ? placesOf(view, layout(), shown().length).mine : view) });
+  const myView = (view) => ({ shift: 0, group: false, ...(S.friendTogether ? placesOf(view, layout(), shown().length).mine : view) });
   function showAll(id, p) { // on a stage that is new
+    stages.handle(id, { type: 'clock', by: p.clock });
     stages.handle(id, p.config);
     stages.handle(id, { type: 'expression', id: p.expression });
+    stages.handle(id, { type: 'sit', on: p.sit });
     stages.handle(id, { type: 'glitch', seed: null, ...p.glitch });
   }
 
@@ -63,7 +67,9 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     if (!p) return;
     // New settings at most twice a second, however fast they come in.
     if (m.type === 'config') { p.waiting = m; if (!p.timer) p.timer = setTimeout(applyConfig, p.config ? 500 : 0, id); return; }
+    if (m.type === 'clock') p.clock = m.by;
     if (m.type === 'expression') p.expression = m.id;
+    if (m.type === 'sit') p.sit = m.on;
     if (m.type === 'glitch') { p.glitch = m.seed == null ? null : { seed: m.seed, at: Date.now() - m.ms }; m = { type: 'glitch', seed: null, ...p.glitch }; }
     if (p.hidden) return;
     stages.handle(id, m);
@@ -82,25 +88,35 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   }
   const glitchNow = () => ({ type: 'glitch', seed: myGlitch, ms: myGlitch == null ? 0 : Math.max(0, Date.now() - myGlitch) });
   const poseNow = () => ({ type: 'pose', n: count++, pose: round(myPose) });
-  function welcome(id) {
-    for (const m of [{ type: 'config', ...getConfig() }, { type: 'expression', id: myExpression }, { type: 'talk', on: myTalk }, glitchNow(), poseNow()]) link.sendTo(id, m);
+  function welcome() {
+    for (const m of [{ type: 'config', ...getConfig() }, { type: 'expression', id: myExpression }, { type: 'talk', on: myTalk }, { type: 'sit', on: mySit }, glitchNow(), ...(myMouse ? [{ ...myMouse, move: [0, 0] }] : []), poseNow()]) link?.send(m);
+  }
+  // The last bit of a movement always arrives too, or the hand would stop somewhere else there.
+  function sendMouse() {
+    mouseTimer = 0;
+    mouseAt = performance.now();
+    link?.send({ ...myMouse, move });
+    move = [0, 0];
   }
   // Everything the app says or hears about your avatar comes by here.
   function mine(m) {
     if (m.type === 'talk') myTalk = m.on;
     else if (m.type === 'expression' && 'id' in m) myExpression = m.id;
     else if (m.type === 'glitch' && 'at' in m) myGlitch = m.at;
+    else if (m.type === 'sit' && 'on' in m) mySit = m.on === true;
     else if (m.type === 'pose') {
       const gone = !m.pose && myPose;
       myPose = m.pose;
-      if (people.size && (gone || (m.pose && performance.now() - poseAt > 28))) { poseAt = performance.now(); link.send(poseNow(), !gone); } // losing you has to arrive
+      if (people.size && (gone || (m.pose && performance.now() - poseAt > 18))) { poseAt = performance.now(); link.send(poseNow()); } // losing you has to arrive
       return;
     }
-    if (!people.size) { held.clear(); return; }
+    if (m.type === 'mouse') myMouse = { type: 'mouse', all: round(m.all), one: round(m.one) };
+    if (!people.size) { held.clear(); move = [0, 0]; return; }
     if (m.type === 'config') sendConfig();
     else if (m.type === 'talk') link.send({ type: 'talk', on: m.on });
     else if (m.type === 'expression' && 'id' in m) link.send({ type: 'expression', id: m.id });
     else if (m.type === 'glitch' && 'at' in m) link.send(glitchNow());
+    else if (m.type === 'sit' && 'on' in m) link.send({ type: 'sit', on: mySit });
     else if (m.type === 'key') {
       if (m.down === held.has(m.code)) return;
       if (m.down) held.add(m.code); else held.delete(m.code);
@@ -109,10 +125,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     else if (m.type === 'wheel') link.send({ type: 'wheel', by: m.by });
     else if (m.type === 'mouse') {
       move = [move[0] + m.move[0], move[1] + m.move[1]];
-      if (performance.now() - mouseAt < 28) return;
-      mouseAt = performance.now();
-      link.send({ type: 'mouse', all: round(m.all), one: round(m.one), move }, true);
-      move = [0, 0];
+      mouseTimer ||= setTimeout(sendMouse, Math.max(0, 28 - (performance.now() - mouseAt)));
     }
   }
 
@@ -130,12 +143,11 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
       name: g.name,
       nameAt: g.nameAt,
       onState(next) { if (link && link !== mineNow) return; if (next === 'full') { const name = g.name; leave(); say(`"${name}" is full. A group has room for ${MOST} people at the same time.`, true); return; } state = next; render(); },
-      onTrouble(failing, all) { if (failing !== trouble || all !== waiting) { trouble = failing; waiting = all; render(); } },
       onName(name, at) { g.name = name; g.nameAt = at; save(); render(); },
       onMessage: hear,
-      onWay(id, backup) { const p = people.get(id); if (!p) return; p.backup = backup; if (!backup) welcome(id); render(); },
-      onPeer(id, on) {
-        if (on) { people.set(id, { config: null, expression: null, glitch: null, waiting: null, timer: 0, problem: '', hidden: false, backup: false }); welcome(id); } else {
+      onWant: welcome,
+      onPeer(id, on, since) {
+        if (on) { people.set(id, { since, clock: 0, config: null, expression: null, sit: false, glitch: null, waiting: null, timer: 0, problem: '', hidden: false }); welcome(); } else {
           clearTimeout(people.get(id)?.timer);
           people.delete(id);
           place();
@@ -151,7 +163,6 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     link = null;
     group = null;
     state = 'off';
-    trouble = waiting = 0;
     old.leave();
     for (const p of people.values()) clearTimeout(p.timer);
     people.clear();
@@ -183,11 +194,9 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     if (document.activeElement !== $('groupName')) $('groupName').value = group.name;
     const more = MOST - 1 - people.size;
     $('groupState').classList.toggle('bad', state === 'offline' && !people.size);
-    $('groupState').textContent = state === 'joining' ? 'Joining…' : state === 'offline' && !people.size ? "Can't reach the servers where groups meet. Check your internet. VorTuber keeps trying." : people.size ? (more ? '' : 'The group is full.') : trouble ? '' : waiting ? `Connecting to ${waiting === 1 ? 'one person' : `${waiting} people`}…` : 'Nobody else is here yet. Send the code to your friends, and leave this on.';
-    $('groupTrouble').hidden = !trouble || state !== 'on';
-    $('groupTrouble').textContent = `Can't connect to ${trouble === 1 ? 'one person' : `${trouble} people`}. VorTuber keeps trying. Restart VorTuber on both PCs, so both have the newest version.`;
+    $('groupState').textContent = state === 'joining' ? 'Joining…' : state === 'offline' && !people.size ? "Can't reach the server for groups. Check your internet. VorTuber keeps trying." : people.size ? (more ? '' : 'The group is full.') : 'Nobody else is here yet. Send the code to your friends, and leave this on.';
     const you = line('person', S.userName || 'You', S.userName ? 'You' : '');
-    $('people').replaceChildren(you, ...[...people].map(([id, p]) => line(`person${p.hidden ? ' off' : ''}`, nameOf(p), p.problem || (!p.config ? 'Connecting…' : p.backup ? 'Not connected directly, so a bit less smooth' : ''),
+    $('people').replaceChildren(you, ...[...people].map(([id, p]) => line(`person${p.hidden ? ' off' : ''}`, nameOf(p), p.problem || (p.config ? '' : 'Connecting…'),
       button(p.hidden ? 'Show' : 'Hide', () => hide(id), `${p.hidden ? 'Show' : 'Hide'} ${nameOf(p)}`),
       ...(p.config?.userId != null ? [button('OBS link', (b) => copy(b, `${obsUrl}?who=${p.config.userId}`), `Copy the OBS link for only ${nameOf(p)}`)] : []))));
   }

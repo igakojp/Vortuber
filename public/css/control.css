@@ -52,7 +52,7 @@ h3 output { float: right; font-weight: 400; color: var(--muted); }
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; min-width: 0; }
 .glitch { margin-top: 12px; }
-.glitch #glitchKeys { flex: 1; }
+.glitch button:first-child { flex: 1; }
 .halves button { flex: 1; }
 .size { flex: 1; min-width: 0; margin: 10px 0 0; font-size: 14px; }
 .size input { margin-top: 6px; }
@@ -131,7 +131,7 @@ dialog .faces { grid-template-columns: repeat(5, 1fr); margin-top: 12px; }
 /* ---- Preview ---- */
 .view { position: relative; min-width: 0; min-height: 0; background: repeating-conic-gradient(#28292b 0 25%, #222325 0 50%) 0 0 / 28px 28px; }
 .friend { visibility: hidden; position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
-#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: ns-resize; touch-action: none; object-fit: contain; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: move; touch-action: none; object-fit: contain; }
 header { position: absolute; left: 18px; top: 14px; display: flex; align-items: baseline; gap: 10px; pointer-events: none; }
 h1 { font-size: 17px; font-weight: 600; margin: 0; }
 .status { font-size: 13px; color: var(--bad); }

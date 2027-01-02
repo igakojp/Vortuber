@@ -88,7 +88,7 @@
   </section>
 
   <section id="page-move" role="tabpanel" aria-labelledby="tab-move">
-    <h2>Movement <button class="reset" data-reset="reach depth bodyMove follow smoothing mirror twist legs trackArms model vrTurn glitchWild">Reset</button></h2>
+    <h2>Movement <button class="reset" data-reset="reach depth bodyMove follow smoothing mirror twist legs trackArms model vrTurn glitchWild idle chair chairColor">Reset</button></h2>
     <label class="check"><span>Mirror my movement</span><input id="mirror" type="checkbox"></label>
     <label class="field" for="smoothing">Smoothing <output id="smoothingOut"></output></label>
     <input id="smoothing" type="range" min="0" max="1" step="0.05">
@@ -111,6 +111,26 @@
     <label class="field" for="follow">Side to side <output id="followOut"></output></label>
     <input id="follow" type="range" min="0" max="1.5" step="0.05">
     <label class="check"><span>Move legs when my knees are in view</span><input id="legs" type="checkbox"></label>
+
+    <h3>Sitting</h3>
+    <label class="check"><span>Sit down</span><input id="sitOn" type="checkbox"></label>
+    <label class="field" for="chair">Chair</label>
+    <select id="chair">
+      <option value="gaming">Gaming chair</option>
+      <option value="stool">Stool</option>
+      <option value="none">None</option>
+    </select>
+    <div class="colors" id="chairColorRow"><label><input id="chairColor" type="color">Color</label></div>
+    <div class="row keys glitch">
+      <button id="sitKeys"></button>
+      <button id="sitNoKeys">Remove</button>
+    </div>
+    <p class="note">The shortcut makes it sit down and stand up in any window.</p>
+    <p id="sitMsg" class="note" aria-live="polite"></p>
+
+    <h3>Idle</h3>
+    <label class="check"><span>Idle animations</span><input id="idle" type="checkbox"></label>
+    <p class="note">When the camera doesn't see you and you aren't typing or using the mouse, the avatar stretches, waves, dances and so on. Not while it sits. VorTuber only notices keys and the mouse while <b>Keyboard</b> is on.</p>
 
     <h3>Glitch</h3>
     <label class="check"><span>Make the avatar bug out</span><input id="glitchOn" type="checkbox"></label>
@@ -353,27 +373,28 @@
       </div>
       <p id="groupState" class="note" aria-live="polite"></p>
       <ul id="people" class="people"></ul>
-      <p id="groupTrouble" class="note bad" hidden></p>
       <p class="note">The others see how your avatar moves and, while <b>Keyboard</b> is on, which keys you press. Before you type a password, turn on <b>Hide which keys I press</b> in the Keyboard tab. Anyone with the code can join.</p>
       <label class="check"><span>Join again when VorTuber opens</span><input id="groupAuto" type="checkbox"></label>
     </div>
 
     <h3>Place <button class="reset" data-reset="friendSide friendGap friendSize friendLift friendTogether">Reset</button></h3>
     <label class="field" for="friendSide">Your friends are</label>
-    <select id="friendSide"><option value="around">Around me</option><option value="right">On the right</option><option value="left">On the left</option></select>
+    <select id="friendSide"><option value="same">In the same place for everyone</option><option value="around">Around me</option><option value="right">On the right</option><option value="left">On the left</option></select>
+    <div id="friendMine">
     <label class="field" for="friendGap">Distance <output id="friendGapOut"></output></label>
     <input id="friendGap" type="range" min="0.2" max="1.6" step="0.05">
     <label class="field" for="friendSize">Your friends' size <output id="friendSizeOut"></output></label>
     <input id="friendSize" type="range" min="0.4" max="1.6" step="0.05">
     <label class="field" for="friendLift">Your friends up / down <output id="friendLiftOut"></output></label>
     <input id="friendLift" type="range" min="-3" max="3" step="0.1">
+    </div>
     <label class="check"><span>Show everyone in the same OBS source</span><input id="friendTogether" type="checkbox"></label>
     <p id="friendOwn" class="note">Click <b>OBS link</b> next to a friend and add it in OBS as another Browser source, so you can move each of them around there.</p>
     <p class="note">Recordings only show your own avatar.</p>
   </section>
 
   <section id="page-view" role="tabpanel" aria-labelledby="tab-view">
-    <h2>View <button class="reset" data-reset="framing zoom lift">Reset</button></h2>
+    <h2>View <button class="reset" data-reset="framing zoom lift across">Reset</button></h2>
     <div class="choice" id="framing" role="group" aria-label="Show">
       <button value="full"><svg viewBox="0 0 40 40"><rect x="15" y="4" width="10" height="9" rx="2"/><rect x="14" y="14" width="12" height="12"/><rect x="8" y="14" width="5" height="12"/><rect x="27" y="14" width="5" height="12"/><rect x="14" y="27" width="5.5" height="10"/><rect x="20.5" y="27" width="5.5" height="10"/></svg>Full body</button>
       <button value="upper"><svg viewBox="0 0 40 40"><rect x="12" y="4" width="16" height="14" rx="3"/><rect x="10" y="20" width="20" height="17"/><rect x="1" y="20" width="8" height="17"/><rect x="31" y="20" width="8" height="17"/></svg>Upper body</button>
@@ -382,7 +403,9 @@
     <input id="zoom" type="range" min="0.5" max="2.5" step="0.05">
     <label class="field" for="lift">Up / down <output id="liftOut"></output></label>
     <input id="lift" type="range" min="-3" max="3" step="0.1">
-    <p class="note">You can also scroll on the avatar to zoom, and drag it up or down.</p>
+    <label class="field" for="across">Left / right <output id="acrossOut"></output></label>
+    <input id="across" type="range" min="-8" max="8" step="0.1">
+    <p class="note">You can also scroll on the avatar to zoom, and drag it around.</p>
 
     <h3>Recording</h3>
     <label class="field" for="recSize">Size</label>
@@ -444,15 +467,13 @@
 </main>
 
 <dialog id="groupWarning" aria-labelledby="warnTitle" aria-describedby="warnMain">
-  <h2 id="warnTitle" tabindex="-1" autofocus>Your IP address may be shown</h2>
-  <p id="warnMain" class="danger">Everyone in the group can find out your IP address. It can show roughly where you live, and someone could use it to attack your internet connection. Only go on if you trust everyone who has the code.</p>
+  <h2 id="warnTitle" tabindex="-1" autofocus>Your friends can read what you type</h2>
+  <p id="warnMain" class="danger">While <b>Keyboard</b> is on, everyone in the group sees which keys you press, passwords too. Turn on <b>Hide which keys I press</b> in the Keyboard tab first, and they see random keys.</p>
   <ul>
-    <li><b>Anyone with the code can join.</b> Don't post it in public or show it on stream.</li>
+    <li><b>Anyone with the code can join.</b> Only give it to people you trust. Don't post it in public or show it on stream.</li>
     <li><b>They see</b> your avatar and its name, how it moves, and when you talk, type or use the mouse.</li>
-    <li><b>They can read what you type</b> while <b>Keyboard</b> is on, passwords too. Turn on <b>Hide which keys I press</b> in the Keyboard tab first, and they see random keys.</li>
-    <li><b>They don't get</b> your camera picture or your voice.</li>
-    <li><b>Public servers</b> help the PCs find each other, and pass on the movement when a direct connection doesn't work. They can see your IP address too, but everything is encrypted with the group's code.</li>
-    <li><b>Leaving</b> disconnects you, but people may already have seen your IP address.</li>
+    <li><b>They don't get</b> your IP address, your camera picture or your voice.</li>
+    <li><b>VorTuber's server</b> passes everything on. It needs your IP address for that, like every website, but it doesn't save it or show it to the group. It can't read what's sent, because that's encrypted with the group's code.</li>
   </ul>
   <div class="row">
     <button id="warnCancel">Cancel</button>

@@ -16,7 +16,7 @@ You need a 64-bit Windows PC, a webcam or a VR headset, and [OBS](https://obspro
 
 ### 2. Pick your avatar, webcam and mic
 
-1. In **Setup**, type your Vortex name under **Avatar** and click it in the list.
+1. In **Setup**, type your Vortex name under **Avatar** and click it in the list. When you change your avatar on Vortex, VorTuber shows it within a minute.
 2. Pick your webcam and microphone.
 3. Click **Camera** and **Mic** under the avatar. The first time, the camera takes a little longer, because the tracking files are downloaded (about 50 MB).
 4. Sit so your head and shoulders are in the picture. Click **Calibrate** under the camera picture, then look straight ahead with your arms down until it says **Done!**
@@ -35,9 +35,10 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 
 - **Voice:** pick the face your avatar shows while you talk. If it changes when you're quiet, raise the mic trigger.
 - **Faces:** add expressions you turn on with a shortcut.
+- **Sitting:** in **Movement**, let the avatar sit on a gaming chair or a stool, also with a shortcut.
 - **Glitch:** make the avatar bug out with a shortcut, just for fun.
 - **Keyboard:** click **Keyboard** under the avatar to make it type and use a mouse along with you.
-- **View:** show the full body or only the upper body, and set the zoom.
+- **View:** show the full body or only the upper body, and set the zoom. You can also scroll on the avatar to zoom and drag it around.
 - **Friends:** make a group and put your friends' avatars next to yours.
 - **Record:** click **Record** under the avatar to make a video of it with no background.
 
@@ -54,6 +55,12 @@ The shortcut works in any window (Windows only) while VorTuber is running. Press
 You can also pick a face for while you talk. Without one, the expression keeps its normal face when you talk.
 
 Other programs still get the keys too, so pick ones they don't use.
+
+## Sitting and idle animations
+
+In **Movement**, turn on **Sit down** and pick a chair and its color. Click **Set a shortcut** to sit down and stand up from any window. VorTuber remembers it for the next time.
+
+When the camera doesn't see you and you don't type or use the mouse for a few seconds, the avatar does something by itself: it stretches, waves, looks around, dances, nods off and so on. It stops as soon as you're back, and it doesn't do this while it sits. Behind the keyboard it only does the ones that fit there. VorTuber only notices keys and the mouse while **Keyboard** is on. Turn off **Idle animations** in **Movement** if you don't want them.
 
 ## Glitch
 
@@ -96,7 +103,7 @@ A headset and two controllers move the head, body and arms. For full body, add t
 Put your friends' avatars next to yours, moving and talking live. Everyone needs VorTuber. It doesn't send voices, so talk in a call, for example on Discord.
 
 1. In **Friends**, type a name under **Make a group** and click **Make it**. Read the warning and accept it, and the group's code is copied right away.
-2. Send it to your friends. They paste it under **Join a group** and accept the warning, and that's it. After a few seconds you all see each other, also in OBS.
+2. Send it to your friends. They paste it under **Join a group** and accept the warning, and that's it. You all see each other right away, also in OBS.
 
 The group stays in your list, and the same code keeps working. Next time everyone clicks **Join**, or turns on **Join again when VorTuber opens**. Up to 6 people can be in a group at the same time. More avatars take more power.
 
@@ -104,7 +111,7 @@ Under **Place** you can change where your friends stand, the distance, their siz
 
 Recordings only show your own avatar.
 
-The PCs connect directly to each other, so everyone in the group can see your IP address. Anyone who has the code can join, so only share it with people you trust and don't show it on stream. If someone has it who shouldn't, make a new group.
+Everything goes through a server, and the PCs never connect to each other, so the others can't see your IP address. Anyone who has the code can join, so only share it with people you trust and don't show it on stream. If someone has it who shouldn't, make a new group.
 
 ## Recording
 
@@ -140,15 +147,15 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 - **Face changes when you're quiet:** raise the mic trigger in **Voice**.
 - **Avatar leans when you sit normally:** click **Calibrate** again, or lower **Lean, turn and bounce** in **Movement**.
 - **Low fps:** the camera box says what is slow. For a slow PC, leave **Tracking quality** on **Automatic** or pick **Fast**. For a slow webcam, add light.
-- **Can't connect to a friend:** check that you both joined the same group, and restart VorTuber on both PCs so both have the newest version. Some networks, such as at a school, block direct connections. After about 15 seconds the movement then goes through public servers, which is a bit less smooth.
+- **A friend doesn't show up:** check that you both joined the same group, and restart VorTuber on both PCs so both have the newest version.
 
 ## Privacy
 
 Your camera and mic are only used on your PC. OBS gets the movement, never the picture or the sound.
 Recordings are only saved on your PC. They show the avatar, never your camera, and have your voice only while **Record my voice** is on.
 The camera box only shows lines, unless you hold **Hold to show me**.
-The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC and are never saved.
-Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. While **Keyboard** is on they also see which keys you press, unless **Hide which keys I press** is on: then every key is swapped for a random one before it's sent. While you're in a group, VorTuber asks a server of Google and one of Cloudflare for your PC's public address, and the PCs find each other through three public message servers (EMQX, Mosquitto and HiveMQ). If a direct connection doesn't work, the movement goes through one of those too. What goes through them is encrypted with the group's code, but like any website they can see your IP address.
+The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC, and to your friends while you're in a group, and are never saved.
+Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. While **Keyboard** is on they also see which keys you press, unless **Hide which keys I press** is on: then every key is swapped for a random one before it's sent. While you're in a group, all of this goes through VorTuber's server, encrypted with the group's code so the server can't read it. Like any website it needs your IP address for that, but it doesn't save it or show it to the others.
 Your headset, controllers and trackers are only read while **VR** is on.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.
@@ -156,6 +163,12 @@ When it opens, the desktop app asks GitHub if there is a new version. It sends n
 ## Making the .exe
 
 You need [Node.js](https://nodejs.org) 18 or newer for this. Run `desktop\build.ps1` in PowerShell. It makes `dist\VorTuber-Setup.exe`. Changes to the pages, the server or `desktop\app.js` don't need a new .exe: push them to `main` and everyone gets them the next time they open VorTuber.
+
+## The server for groups
+
+The `relay` folder has the small server that groups go through. It runs on any small Debian or Ubuntu server with 512 MB of memory. Copy `server.js` and `setup.sh` there and run `sudo bash setup.sh`. It installs Node.js, starts the server on port 8080, keeps it running and turns on the firewall. Do the same again for a new version.
+
+To use your own, change the address at the top of `public/js/friend-meet.js`.
 
 ## Support VorTuber
 

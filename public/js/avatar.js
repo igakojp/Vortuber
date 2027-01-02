@@ -7,6 +7,8 @@ import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
 import { createKeyboard, makeReflections } from './keyboard.js';
 import { createMouse } from './mouse.js';
 import { createGlitch } from './glitch.js';
+import { idlePose } from './idle.js';
+import { createChair } from './chair.js';
 
 const API = '/vortex';
 const BASE_YAW = Math.PI; // Vortex models face -Z; turn them toward the camera
@@ -94,6 +96,13 @@ export async function fetchOutfit(userId) {
   return res.json();
 }
 
+// Only what decides how the avatar looks. The same outfit always gives the same text.
+export function tidyOutfit(o) {
+  const ids = Array.isArray(o.accessory_ids) ? o.accessory_ids : [];
+  return { body_type: o.body_type === 'female' ? 'female' : 'male', body_colors: Array.isArray(o.body_colors) && o.body_colors.length >= 6 ? o.body_colors.slice(0, 6) : DEFAULT_COLORS,
+    shirt_id: o.shirt_id ?? null, pant_id: o.pant_id ?? null, face_id: o.face_id ?? null, accessory_ids: [...ids].sort((a, b) => a - b) };
+}
+
 export async function searchUsers(q) {
   const res = await fetch(`${API}/api/users/search?q=${encodeURIComponent(q)}`);
   if (!res.ok) return [];
@@ -169,7 +178,11 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   const spills = [0, 1, 2].map(() => { const light = new THREE.PointLight(0xffffff, 0, 5, 1.6); scene.add(light); return light; });
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 200);
-  const view = { framing: 'full', zoom: 1, lift: 0, shift: 0, smoothing: 0.5 }; // shift: to the side, 1 is half the picture
+  const view = { framing: 'full', zoom: 1, lift: 0, across: 0, shift: 0, group: false, smoothing: 0.5, home: null };
+  // shift: to the side for someone in a group, 1 is half of a 16:9 picture. across: you moved everything that far to the right.
+  // home: the framing and zoom of the one whose avatar it is. What the body does follows those, so it's the same on every PC.
+  let clockBy = 0; // added to the time here, for the avatar of a friend
+  const clockNow = () => Date.now() + clockBy;
 
   let avatar = null; // { group, bones, rest, armLen, sides }
   let loadGen = 0;
@@ -180,7 +193,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   let tracked = null; // what the camera or VR says. target is the same, unless the avatar glitches.
   let glitch = null; // { at, wild, poseAt } while that is on
   let broken = null; // the pose while it is broken. In between it is fine for a few seconds.
-  const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], legsTo: [new THREE.Quaternion(), new THREE.Quaternion()], up0: 0, up1: 0, turn: 0, swing: 0, swingSpeed: 0, talk: 0, free: 1, hYaw: 0, hPitch: 0, hRoll: 0, busy: 0, glance: 0, look: 0, tap: 0, arms: [restArm(), restArm()] };
+  const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], legsTo: [new THREE.Quaternion(), new THREE.Quaternion()], up0: 0, up1: 0, turn: 0, swing: 0, swingSpeed: 0, talk: 0, free: 1, sit: 0, chair: 0, hYaw: 0, hPitch: 0, hRoll: 0, busy: 0, glance: 0, look: 0, tap: 0, arms: [restArm(), restArm()] };
   const speed = {}; // of the values in live
 
   let sharp = 0; // draw at least this many lines
@@ -208,18 +221,23 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   }
 
   let aspect = 1;
+  let seen = 8.6; // how much of the world fits in the picture, from top to bottom
   function placeCamera() {
     camera.aspect = aspect;
     const upper = view.framing === 'upper';
     const centerY = (upper ? 4.1 : 3.3) + view.lift;
     const height = (upper ? 4.6 : 8.6) / view.zoom;
     const halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const dist = Math.max(height / 2 / halfTan, (height * 0.62) / 2 / (halfTan * camera.aspect));
+    // A group needs the width of a 16:9 picture. In a narrower one everything gets smaller, so they stand just as far apart.
+    const fits = Math.min(1, aspect / (view.group && !record ? 16 / 9 : 0.62));
+    seen = height / fits;
+    const dist = seen / 2 / halfTan;
     camera.position.set(0, centerY, dist);
     camera.lookAt(0, centerY, 0);
     // Moves the picture instead of the camera, so the avatar still faces the viewers.
     // A recording only has you in it, so there you stay in the middle.
-    if (view.shift && !record) camera.setViewOffset(2000, 1000, -view.shift * 1000, 0, 2000, 1000); else if (camera.view) camera.clearViewOffset();
+    const aside = (record ? 0 : (view.shift * (16 / 9) * fits) / aspect) + view.across / ((seen * aspect) / 2);
+    if (aside) camera.setViewOffset(2000, 1000, -aside * 1000, 0, 2000, 1000); else if (camera.view) camera.clearViewOffset();
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
   }
@@ -345,6 +363,18 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       });
     }
 
+    // How far things worn on the back stick out, for the back of the chair.
+    let behind = boxes.get(bones.torso)?.min.z ?? -0.5;
+    for (const acc of accessories) {
+      acc.scene.traverse((n) => {
+        const pos = n.isMesh && n.geometry.attributes.position;
+        for (let i = 0; pos && i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(n.matrixWorld);
+          if (v.y > 1.6 && v.y < 5.2 && Math.abs(v.x) < 1.2) behind = Math.min(behind, v.z);
+        }
+      });
+    }
+
     for (const acc of accessories) {
       const obj = acc.scene;
       const center = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
@@ -410,7 +440,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const hip = torsoBox ? torsoBox.getCenter(new THREE.Vector3()).setY(torsoBox.min.y) : new THREE.Vector3(0, 2, 0);
     const legs = ['rleg', 'lleg'].filter((k) => bones[k] && boxes.get(bones[k])).map((k) => {
       const box = boxes.get(bones[k]);
-      return { key: k, top: box.getCenter(new THREE.Vector3()).setY(box.max.y), long: box.max.y - box.min.y };
+      return { key: k, top: box.getCenter(new THREE.Vector3()).setY(box.max.y), long: box.max.y - box.min.y, thick: box.max.z - box.min.z };
     }).sort((a, b) => a.top.x - b.top.x); // [screen-left, screen-right]
 
     // How far forward a hand must be to pass in front of the body, and where the head ends.
@@ -420,10 +450,11 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
     if (avatar) around.remove(avatar.group);
     around.add(group);
-    avatar = { group, bones, rest, armLen, armWidth, front, headTop, worn, sides, hip, legs, type, headMats, face };
+    avatar = { group, bones, rest, armLen, armWidth, front, headTop, worn, behind, sides, hip, legs, type, headMats, face };
     showFace();
     live.arms = [restArm(), restArm()];
     setKeyboard(desk);
+    makeChair();
     resize();
   }
 
@@ -470,7 +501,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const hipNow = hip.clone().add(group.position);
     const ground = hipNow.clone().setY(hipNow.y - idle.y); // breathing doesn't lift the legs
     placeBone('torso', hip, hipNow, new THREE.Quaternion().setFromEuler(new THREE.Euler(live.pitch + idle.pitch, live.yaw, live.roll + idle.roll, 'YXZ')));
-    const pelvis = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, live.yaw * 0.5, live.roll * 0.25, 'YXZ'));
+    const pelvis = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, live.yaw * 0.5, live.roll * 0.25 * (1 - live.sit), 'YXZ'));
     legs.forEach((leg, i) => {
       const want = legPose && legPose[i];
       const goal = want && want.on
@@ -481,7 +512,13 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       // Legs don't bend. In VR they slide up into the body instead, so that the feet end up in the right place.
       const top = ground.clone().add(leg.top.clone().sub(hip).applyQuaternion(pelvis));
       top.addScaledVector(DOWN.clone().applyQuaternion(live.legs[i]), -live[`up${i}`] * leg.long);
-      placeBone(leg.key, leg.top, top, live.legs[i]);
+      if (live.sit < 0.001) { placeBone(leg.key, leg.top, top, live.legs[i]); return; }
+      // Sitting, they point forward and lie under the body.
+      const h = leg.thick / 2, way = i ? 1 : -1;
+      const forward = new THREE.Vector3(way * 0.11, -0.13 + 0.035 * Math.sin((clockNow() % 1e8) / 1100 + i * 1.3), 1).normalize();
+      const sitting = pelvis.clone().multiply(new THREE.Quaternion().setFromUnitVectors(DOWN, forward));
+      const under = ground.clone().add(leg.top.clone().sub(hip).add(new THREE.Vector3(0, -h, -h)).applyQuaternion(pelvis));
+      placeBone(leg.key, leg.top, top.lerp(under, live.sit), live.legs[i].clone().slerp(sitting, live.sit));
     });
   }
   // Vortex bodies are much wider than people. Between the shoulders, stretch the movement so the middle of
@@ -500,6 +537,10 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     return shoulders.map((sh, i) => {
       const a = arms && arms[i];
       if (!a || !a.on) return null;
+      if (a.straight) { // the whole arm, which stays on its shoulder: a raised one starts lower and further in
+        const d = V(a.d).normalize(), out = Math.hypot(d.x, d.z) * 0.45;
+        return sh.clone().addScaledVector(d, L).add(new THREE.Vector3(i ? -out : out, -out - 0.3 * Math.max(0, d.y), 0));
+      }
       const x = handX(a.rel[0], half, L);
       const g = new THREE.Vector3(midX + x, sh.y + a.rel[1] * L, sh.z + a.rel[2] * L);
       // Keep hands that cross the body in front of it.
@@ -517,8 +558,32 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   function setGlitch(at, wild = 1, seed = at) { glitch = at == null ? null : { at, wild, seed, poseAt: glitch?.seed === seed ? glitch.poseAt : createGlitch(seed) }; }
   function glitched() {
     if (!glitch) return null;
-    const half = camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+    const { framing, zoom } = view.home || view;
+    const half = ((framing === 'upper' ? 4.6 : 8.6) / zoom / 2) * (16 / 9); // not the size of this window, so it's the same everywhere
     return glitch.poseAt(Date.now() - glitch.at, { wild: glitch.wild, armLen: avatar.armLen, half, holdsOn: desk.on });
+  }
+
+  // ---- Nobody moves the avatar: it does something by itself ----
+  let idles = { on: false, seed: 0 };
+  let usedAt = -1e15; // when you last moved it, pressed a key or used the mouse
+  let idling = null; // the pose of the animation that is on
+  const stir = () => { usedAt = clockNow(); };
+  function setIdle(on, seed) { idles = { on, seed }; }
+
+  // ---- Sitting ----
+  const LOWER = 0.2; // sitting, the body is a little lower
+  const seat = { on: false, type: 'gaming', color: '#7c4dd6' };
+  let chair = null, chairMade = '';
+  function setSeat(want) { Object.assign(seat, want); makeChair(); }
+  function makeChair() {
+    if (!avatar?.legs.length) return;
+    const how = { type: seat.type, color: seat.color, seat: avatar.hip.y - LOWER - avatar.legs[0].thick, back: Math.max(-2, avatar.behind) - 0.06 };
+    const wanted = JSON.stringify(how);
+    if (wanted === chairMade) return;
+    chairMade = wanted;
+    if (chair) { around.remove(chair.group); chair.dispose(); }
+    chair = seat.type === 'none' ? null : createChair(how, reflections);
+    if (chair) { chair.group.visible = false; around.add(chair.group); }
   }
 
   // ---- Keyboard: a hand the camera doesn't see types on it ----
@@ -590,7 +655,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     g.visible = desk.on;
     g.scale.setScalar(scale);
     g.rotation.set(LEAN, desk.turned ? 0 : Math.PI, 0, 'XYZ');
-    const y = (view.framing === 'upper' ? 2.5 : 2.2) + desk.height;
+    const y = ((view.home || view).framing === 'upper' ? 2.5 : 2.2) + desk.height;
     const half = board.half * scale;
     // As close to the body as it goes without cutting through anything worn in front.
     let near = 0.75;
@@ -604,6 +669,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   }
 
   function pressKey(code, down) {
+    stir();
     // Mice with many side buttons send the keys 1 to =.
     const side = desk.mouseNumbers && desk.mouse && mouse ? parseInt(code, 16) - 2 : -1;
     if (side >= 0 && side < mouse?.sides) return useMouse({ type: 'click', button: `n${side}`, down });
@@ -629,6 +695,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
   function useMouse(m) {
     if (!mouse || !desk.on || !desk.mouse) return;
+    if (m.type !== 'mouse' || m.move[0] || m.move[1]) stir();
     const now = performance.now();
     if (m.type !== 'mouse') {
       const hue = m.type === 'click' && !m.down ? 0 : board.hit(...mouse.spot(), now);
@@ -719,7 +786,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       let high = away.dot(up);
       away.addScaledVector(up, -high);
       const idle = now - p.at > 1500;
-      const wait = idle ? 7 + 1.6 * Math.sin(now / 850 + i * 1.9) : 12;
+      const wait = idle ? 7 + 1.6 * Math.sin((clockNow() % 1e8) / 850 + i * 1.9) : 12;
       const goal = (s.down || broken ? 0 : wait * scale) + Math.min(0.4, away.length() * 0.35);
       high += (goal - high) * (1 - Math.exp(-dt * (settling ? 9 : s.down ? 42 : idle ? 7 : 20)));
       away.multiplyScalar(Math.exp(-dt * (settling ? 9 : s.mouse ? (pointer.holds ? 60 : 24) : s.down ? 32 : 13)));
@@ -806,7 +873,11 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     // Higher smoothing = slower follow.
     const calmW = -20 * Math.log(Math.max(0.001, view.smoothing * 0.9));
     broken = glitched();
-    target = broken || tracked;
+    if (tracked) stir();
+    const was = idling;
+    idling = idles.on && !seat.on && !tracked && !glitch ? idlePose(clockNow(), { usedAt, seed: idles.seed, atDesk: desk.on }) : null;
+    if (was && !idling) for (const p of typists) p.seenAt = Math.min(p.seenAt, performance.now() - 301); // back to the keys right away
+    target = broken || tracked || idling;
     const w = glitch ? Math.max(calmW, 24) : calmW; // a glitch is quick, however smooth the rest is
     const t = target;
     const L = avatar.armLen;
@@ -822,12 +893,14 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const turnTo = t && t.turn && !desk.on ? t.turn : 0;
     if (Math.abs(live.turn - turnTo) > Math.PI * 1.5) live.turn -= Math.round((live.turn - turnTo) / (2 * Math.PI)) * 2 * Math.PI;
     follow('turn', turnTo);
+    glide(live, speed, 'sit', seat.on && !broken ? 1 : 0, 9, dt);
+    glide(live, speed, 'chair', seat.on ? 1 : 0, 12, dt);
     around.rotation.y = 0; // everything below is worked out as if it faces the viewers
     around.position.set(0, 0, 0);
     around.updateMatrixWorld(true);
     // Without a camera the avatar types by itself: it looks down at the keys and moves along a little.
     const now = performance.now();
-    const alone = desk.on && board && !t;
+    const alone = desk.on && board && (!t || idling);
     const slow = 1 - Math.exp(-dt * 4);
     const lastTap = Math.max(typists[0].at, typists[1].at);
     live.busy = lerp(live.busy, alone && now - lastTap < 1200 ? 1 : 0, slow);
@@ -839,9 +912,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     follow('hRoll', t ? t.head.roll : 0);
 
     // Signs of life while there is no camera to follow: it breathes, looks around a little and nods along while talking.
-    live.free = lerp(live.free, t ? 0 : 1, slow);
+    live.free = lerp(live.free, t && !idling ? 0 : 1, slow);
     live.talk = lerp(live.talk, talking ? 1 : 0, 1 - Math.exp(-dt * 8));
-    const clock = (Date.now() % 1e8) / 1000; // the same in the preview and in OBS
+    const clock = (clockNow() % 1e8) / 1000; // the same in the preview, in OBS and at friends
     const breath = Math.sin(clock * 1.7) * live.free;
     const calm = live.free * (1 - live.busy);
     const speech = live.talk * live.free;
@@ -859,7 +932,12 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
 
     const { bones, rest } = avatar;
     if (bones.root && rest.root) bones.root.position.copy(rest.root.pos);
-    avatar.group.position.set(live.bodyX, live.bodyY + idle.y - live.busy * live.tap * 0.025, 0);
+    avatar.group.position.set(live.bodyX, live.bodyY * (1 - 0.7 * live.sit) + idle.y - live.busy * live.tap * 0.025 - LOWER * live.sit, 0);
+    if (chair) { // it rolls and turns along, and stays where it is when the avatar glitches off it
+      chair.group.visible = live.chair > 0.01;
+      chair.group.scale.setScalar(Math.max(0.01, live.chair));
+      if (!broken) { chair.group.position.x = live.bodyX; chair.top.rotation.y = live.yaw * 0.5; }
+    }
     placeBody(t && t.legs, 1 - Math.exp(-w * dt), idle);
     turnBone('head', new THREE.Euler(live.hPitch + idle.hPitch, live.hYaw + idle.hYaw, live.hRoll + idle.hRoll, 'YXZ'));
     avatar.group.updateMatrixWorld(true);
@@ -918,5 +996,5 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   resize();
   requestAnimationFrame(loop);
 
-  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setGlitch, setKeyboard, pressKey, useMouse, setRunning, resize, setSharp, capture, get loaded() { return !!avatar; } };
+  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setGlitch, setIdle, setSeat, setKeyboard, pressKey, useMouse, setRunning, setClock: (by) => { clockBy = by; }, setMaxFps: (n) => { maxFps = n; }, resize, setSharp, capture, perPixel: () => seen / (canvas.clientHeight || 1), get loaded() { return !!avatar; } };
 }

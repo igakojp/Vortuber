@@ -1,85 +1,77 @@
-// The backup way, for friends whose PC can't be reached directly: the movement goes through the servers where the group meets,
-// encrypted with the group's code. Those aren't made for a lot of messages, so everything is put together 10 times a second.
+// What goes to friends and how it comes out on the other side. Everything is sent right away with the moment it happened,
+// and the other side does the same things with the same time in between. So an avatar moves there exactly like on the
+// PC it comes from, only a little later.
 import { readMessage } from './friend-data.js';
 
-const EVERY = 100; // ms
+const GAP = 15; // ms between two sendings, at least
 
-// post(n, list): sends a list of [ms after the first, message]. n counts them.
-export function createPacker(post) {
-  let pose = null, mouse = null, rest = [], startAt = 0, sentAt = 0, count = 0;
-  const timer = setInterval(flush, EVERY);
-  const late = () => { if (!startAt) startAt = performance.now(); return Math.round(performance.now() - startAt); };
+// post(at, list): at is the time now, and the list has [ms ago, message]. clock: for tests.
+export function createPacker(post, clock = Date.now) {
+  let list = [], sentAt = 0, timer = 0;
   function flush() {
-    if (!startAt && performance.now() - sentAt < 3000) return; // an empty one now and then says we're still here
+    timer = 0;
+    const now = clock(), out = list.map(([at, m]) => [now - at, m]);
+    list = [];
     sentAt = performance.now();
-    const list = [...rest, ...(mouse ? [[0, mouse]] : []), ...(pose ? [[0, pose]] : [])];
-    pose = mouse = null;
-    rest = [];
-    startAt = 0;
-    post(++count, list);
+    post(now, out);
   }
   return {
     add(m) {
-      const at = late();
-      if (m.type === 'pose') pose = m; // only the newest counts
-      else if (m.type === 'mouse') mouse = mouse ? { ...m, move: [mouse.move[0] + m.move[0], mouse.move[1] + m.move[1]] } : m;
-      else if (rest.length < 60) rest.push([at, m]);
+      if (m.type === 'pose') list = list.filter(([, x]) => x.type !== 'pose'); // only the newest counts
+      if (m.type === 'mouse') {
+        const was = list.find(([, x]) => x.type === 'mouse')?.[1];
+        if (was) { list = list.filter(([, x]) => x !== was); m = { ...m, move: [was.move[0] + m.move[0], was.move[1] + m.move[1]] }; }
+      }
+      if (list.length < 60) list.push([clock(), m]);
+      timer ||= setTimeout(flush, Math.max(0, GAP - (performance.now() - sentAt)));
     },
-    stop() { clearInterval(timer); },
+    stop() { clearTimeout(timer); list = []; },
   };
 }
 
-const mix = (a, b, t) => {
-  if (typeof b === 'number') return typeof a === 'number' && Math.abs(b - a) < 3 ? a + (b - a) * t : b; // a big step is an angle that went around
-  if (Array.isArray(b)) return b.map((v, i) => mix(a?.[i], v, t));
-  if (b && typeof b === 'object') return Object.fromEntries(Object.entries(b).map(([k, v]) => [k, mix(a?.[k], v, t)]));
-  return b;
-};
-// hear gets the messages at the right moments, and poses 30 times a second.
-export function createUnpacker(hear) {
-  let from = null, to = null, now = null, at = 0, lasts = EVERY;
-  let next = 0, playAt = 0, gap = 0; // next: the number of the list that has to come now
-  const early = new Map(), waiting = new Set();
-  const timer = setInterval(() => {
-    if (!to || now === to) return;
-    const t = Math.min(1, (performance.now() - at) / lasts);
-    now = t >= 1 ? to : { ...to, pose: mix(from.pose, to.pose, t) };
-    hear(now);
-  }, 33);
-  function glide(m) {
-    if (to && m.n < to.n && to.n - m.n < 1000) return;
-    const time = performance.now();
-    lasts = Math.min(250, Math.max(60, to ? time - at : EVERY));
-    if (!m.pose || !now?.pose) { from = to = now = m; at = time; hear(m); return; }
-    from = now;
-    to = m;
-    at = time;
-  }
-  // When the sender changes to another server, a newer list can come in first. It waits a moment for the older one.
-  function inOrder() {
-    while (early.has(next)) { const list = early.get(next); early.delete(next++); play(list); }
-    if (!early.size) { clearTimeout(gap); gap = 0; } else if (!gap) gap = setTimeout(() => { gap = 0; next = Math.min(...early.keys()); inOrder(); }, 700);
-  }
-  function play(list) {
-    for (const item of list.slice(0, 64)) {
-      const m = Array.isArray(item) ? readMessage(JSON.stringify(item[1]) ?? '') : null;
-      if (!m || m.type === 'bye') continue;
-      if (m.type === 'pose') { glide(m); continue; }
-      // Never before the one that came before it.
-      playAt = Math.max(playAt, performance.now() + (Number.isFinite(item[0]) ? Math.min(150, Math.max(0, item[0])) : 0));
-      const wait = playAt - performance.now();
-      const t = setTimeout(() => { waiting.delete(t); hear(m); }, wait);
-      waiting.add(t);
+// hear gets the messages at the right moments. It waits just long enough that the ones that were slow on the way are in time
+// too: a steady connection hardly waits. It also gets { type: 'clock', by }: what to add to the time here to get the time
+// on the other PC of what is shown now.
+const MOST = 250; // ms to wait
+export function createUnpacker(hear, clock = Date.now) {
+  const line = []; // [when, message], in order
+  let seen = []; // [when it came in, how long it took], of the last seconds. The clocks differ, so only the differences count.
+  let quickest = 0, hold = 0, heldAt = 0, timer = 0, told = null;
+  function play() {
+    timer = 0;
+    const now = clock() + 0.5;
+    while (line.length && line[0][0] <= now) {
+      const [, m] = line.shift();
+      if (m.type === 'pose' && line.some(([at, x]) => at <= now && x.type === 'pose')) continue; // it's late, and a newer one is there
+      hear(m);
     }
+    if (line.length) timer = setTimeout(play, Math.max(1, line[0][0] - clock()));
   }
   return {
-    take(n, list) {
-      if (!Array.isArray(list) || !Number.isSafeInteger(n) || n < 1) return;
-      if (!next) next = n;
-      if (n < next || early.size > 30) return;
-      early.set(n, list);
-      inOrder();
+    take(at, list) {
+      if (!Number.isFinite(at) || !Array.isArray(list)) return;
+      const now = clock(), took = now - at;
+      if (seen.length && Math.abs(took - quickest) > 3000) { seen = []; line.length = 0; } // a clock was changed
+      seen = seen.filter(([when]) => when > now - 5000 && when <= now);
+      seen.push([now, took]);
+      const all = seen.map(([, t]) => t).sort((a, b) => a - b);
+      quickest = all[0];
+      // Long enough for 19 of 20, and on a bad connection for almost all, or it would stutter. More right away. Less goes slower, a tenth of a second every second, so nobody sees it.
+      const slow = (part) => all[Math.floor((all.length - 1) * part)] - quickest;
+      const need = Math.min(MOST, slow(slow(0.95) > 50 ? 0.985 : 0.95) + 2);
+      hold = need > hold ? hold + (need - hold) * 0.5 : Math.max(need, hold - Math.max(0, now - heldAt) * 0.1);
+      heldAt = now;
+      const by = -(quickest + hold);
+      if (told === null || Math.abs(by - told) > 20) { told = by; hear({ type: 'clock', by }); }
+      for (const item of list.slice(0, 64)) {
+        const m = Array.isArray(item) ? readMessage(JSON.stringify(item[1]) ?? '') : null;
+        if (!m || m.type === 'bye' || line.length > 400) continue;
+        const ago = Number.isFinite(item[0]) ? Math.min(150, Math.max(0, item[0])) : 0;
+        line.push([Math.max(line.at(-1)?.[0] ?? 0, at - ago - by), m]); // never before the one that came before it
+      }
+      clearTimeout(timer);
+      play();
     },
-    stop() { clearInterval(timer); clearTimeout(gap); waiting.forEach(clearTimeout); },
+    stop() { clearTimeout(timer); line.length = 0; },
   };
 }

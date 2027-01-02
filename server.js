@@ -274,6 +274,15 @@ function setGlitch(on) {
   broadcast(null, JSON.stringify({ type: 'glitch', at: glitchAt }));
 }
 
+// ---------- Sitting down: works the same way, and the app remembers it ----------
+const SIT = 'sit';
+let sitting = null; // null until the app says how it was
+
+function setSitting(on) {
+  sitting = on;
+  broadcast(null, JSON.stringify({ type: 'sit', on: sitting }));
+}
+
 function checkShortcut(code) {
   if (someUser((u) => u.pause)) return;
   const hits = [...keyUsers.values()].flatMap((u) => u.shortcuts)
@@ -281,6 +290,7 @@ function checkShortcut(code) {
     .sort((a, b) => b.mods.length - a.mods.length); // Ctrl + F1 goes before F1
   if (!hits.length) return;
   if (hits[0].id === GLITCH) setGlitch(glitchAt === null);
+  else if (hits[0].id === SIT) setSitting(!sitting);
   else setExpression(hits[0].id === expression ? null : hits[0].id);
 }
 
@@ -454,6 +464,7 @@ server.on('upgrade', (req, socket) => {
   if (lastConfig) socket.write(frame(lastConfig));
   socket.write(frame(JSON.stringify({ type: 'expression', id: expression })));
   socket.write(frame(JSON.stringify({ type: 'glitch', at: glitchAt })));
+  socket.write(frame(JSON.stringify({ type: 'sit', on: sitting })));
 
   let buf = Buffer.alloc(0);
   let parts = [];
@@ -486,6 +497,7 @@ server.on('upgrade', (req, socket) => {
         if (text.startsWith('{"type":"vr"')) { try { vrRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"expression"')) { try { setExpression(JSON.parse(text).id); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"glitch"')) { try { setGlitch(JSON.parse(text).on === true); } catch { /* not a real request */ } continue; }
+        if (text.startsWith('{"type":"sit"')) { try { setSitting(JSON.parse(text).to === true); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"config"')) lastConfig = text;
         broadcast(socket, text);
       }

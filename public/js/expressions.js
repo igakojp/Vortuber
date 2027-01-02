@@ -7,13 +7,13 @@ const make = (tag, props = {}, ...children) => { const el = Object.assign(docume
 
 // list: the saved expressions, changed in place. getFaces: Vortex's faces. onChange: something was edited.
 // onListen: true while a shortcut is being recorded. onShow: turn an expression on, or off with null.
-// other: something else with a shortcut, { name, keys, does, say, draw }. It gets its own messages and draws itself.
-export function createExpressions({ list, other, getFaces, onChange, onListen, onShow }) {
+// others: other things with a shortcut, { name, keys, does, say, draw }. They get their own messages and draw themselves.
+export function createExpressions({ list, others, getFaces, onChange, onListen, onShow }) {
   let shown = null;
   let recording = null; // the expression that is waiting for a shortcut
 
   const say = (text, bad = false) => { $('exprMsg').textContent = text; $('exprMsg').classList.toggle('bad', bad); };
-  const sayTo = (x, ...text) => (x === other ? other.say : say)(...text);
+  const sayTo = (x, ...text) => (others.includes(x) ? x.say : say)(...text);
 
   // ---- Picking a face ----
   const picker = $('facePicker');
@@ -67,13 +67,13 @@ export function createExpressions({ list, other, getFaces, onChange, onListen, o
     if (e.key === 'Escape') { sayTo(recording, ''); return stopRecording(); }
     const keys = readShortcut(e);
     if (!keys) return sayTo(recording, "That key can't be used. Try another one.", true);
-    const taken = [...list, other].find((x) => x !== recording && sameShortcut(x.keys, keys));
+    const taken = [...list, ...others].find((x) => x !== recording && sameShortcut(x.keys, keys));
     if (taken) return sayTo(recording, `${keys.name} is already used by ${taken.name}.`, true);
     const x = recording;
     x.keys = keys;
     recording = null;
     letGo = () => { letGo = null; onListen(false); onChange(); };
-    sayTo(x, !keys.mods.length && /^(.|Space|Enter|Tab|Backspace)$/.test(keys.name) ? `${keys.name} also ${x === other ? other.does : 'changes your face'} while you type. F keys or Ctrl + Alt work better.` : '');
+    sayTo(x, !keys.mods.length && /^(.|Space|Enter|Tab|Backspace)$/.test(keys.name) ? `${keys.name} also ${x.does || 'changes your face'} while you type. F keys or Ctrl + Alt work better.` : '');
     render();
   }, true);
   window.addEventListener('keyup', (e) => { if (letGo && !isModifier(e)) letGo(); }, true);
@@ -116,7 +116,7 @@ export function createExpressions({ list, other, getFaces, onChange, onListen, o
     box.classList.toggle('on', on);
     return box;
   }
-  function render() { $('exprList').replaceChildren(...list.map(card)); other.draw(drawKeys); }
+  function render() { $('exprList').replaceChildren(...list.map(card)); for (const x of others) x.draw(drawKeys); }
 
   $('exprAdd').onclick = () => pick({ title: 'Face when not talking' }, (face, name) => {
     list.push({ id: crypto.randomUUID(), name: name || `Expression ${list.length + 1}`, face, talk: null, keys: null });

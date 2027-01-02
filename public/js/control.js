@@ -1,5 +1,5 @@
 // VorTuber control page: pick an avatar and a camera, track the body, and drive the preview + OBS overlays.
-import { createStage, searchUsers } from './avatar.js';
+import { createStage, searchUsers, fetchOutfit, tidyOutfit } from './avatar.js';
 import { drawKeyboard, EFFECT_USES } from './keyboard.js';
 import { drawMouse, mouseParts, MOUSE_TYPES } from './mouse.js';
 import { createTracker, SKELETON, HAND_LINES } from './tracker.js';
@@ -15,7 +15,8 @@ const STORE = 'vortuber:settings';
 const defaults = {
   userId: 1, cameraId: '', mirror: true, model: 'auto', trackArms: true,
   reach: 1, depth: 1, follow: 0.6, bodyMove: 1, legs: true, smoothing: 0.4, twist: false,
-  framing: 'full', zoom: 1, lift: 0,
+  framing: 'full', zoom: 1, lift: 0, across: 0,
+  idle: true, sitting: false, sitKeys: null, chair: 'gaming', chairColor: '#7c4dd6',
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
   keyForm: 'full', keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
   keyLights: true, keyMouseLights: true, keyMouseEffect: 'same',
@@ -29,16 +30,17 @@ const defaults = {
   micId: '', micThreshold: 0.45, talkFace: 354, autoStart: false, tab: 'setup',
   obsSize: '0', recSize: '2160', recWide: 1080, recHigh: 1920, recVoice: true,
   glitchWild: 1, glitchKeys: null,
-  friendSide: 'around', friendGap: 1, friendSize: 1, friendLift: 0, friendTogether: true,
+  friendSide: 'same', friendPlaced: false, friendGap: 1, friendSize: 1, friendLift: 0, friendTogether: true,
   groups: [], groupHidden: [], groupAuto: false, groupLast: '', groupWarned: 0,
 };
 const stored = readStore();
 const S = { ...defaults, ...stored };
+let myOutfit = null; // what your avatar wears
 // The mouse used to share the keyboard's strip and light colors.
 if (stored.mousePadLight === undefined) S.mousePadLight = S.keyStrip;
 if (stored.mouseColor === undefined) Object.assign(S, { mouseColor: S.keyColor, mouseColor2: S.keyColor2, mouseSpeed: S.keySpeed, mouseBright: S.keyBright });
 S.expressions = onlyVortex(S.expressions);
-if (!S.glitchKeys?.code || !Array.isArray(S.glitchKeys.mods)) S.glitchKeys = null;
+for (const keys of ['glitchKeys', 'sitKeys']) if (!S[keys]?.code || !Array.isArray(S[keys].mods)) S[keys] = null;
 // Expressions use Vortex's faces, which are numbers.
 function onlyVortex(list) {
   return (Array.isArray(list) ? list : []).filter((x) => x && Number.isInteger(x.face)).map((x) => ({ ...x, talk: Number.isInteger(x.talk) ? x.talk : null }));
@@ -67,6 +69,7 @@ const link = createLink((m) => {
   else if (m.type === 'size') showObsSize([m.width, m.height]);
   else if (m.type === 'expression') { stage.setExpression(m.id); faces.show(m.id); }
   else if (m.type === 'glitch') { glitchAt = m.at; showGlitch(); }
+  else if (m.type === 'sit') { if (m.on === null) link.send({ type: 'sit', to: S.sitting }); else { S.sitting = m.on; save(); showSit(); } } // null: VorTuber was just opened
 });
 // What goes to the pages in OBS about your avatar goes to your friends too.
 const tell = link.send;
@@ -77,7 +80,7 @@ link.onStatus((ok) => {
   if (ok) { sendConfig(); askKeys(); askVr(); }
 });
 
-const viewOf = () => ({ framing: S.framing, zoom: S.zoom, lift: S.lift, smoothing: S.smoothing * 0.6 });
+const viewOf = () => ({ framing: S.framing, zoom: S.zoom, lift: S.lift, across: S.across, smoothing: S.smoothing * 0.6, home: { framing: S.framing, zoom: S.zoom } });
 const mouseEffect = () => (S.keyMouseEffect === 'same' ? S.keyEffect : S.keyMouseEffect);
 // In VR the arms follow your hands while the keyboard is off, and use the keyboard and mouse while it's on.
 // Starting VR turns it off once. It comes back when VR ends, unless you clicked the button meanwhile.
@@ -97,18 +100,22 @@ const keyboardOf = () => ({
   mouseNumbers: S.mouseNumbers && !S.keyHide, // hidden keys are swapped for others
   caseColor: S.keyCase, keyColor: S.keyCaps, sideColor: S.keySides, enterColor: S.keyEnter,
 });
-function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize), glitchWild: S.glitchWild }); }
+function sendConfig() { link.send({ type: 'config', userId: S.userId, outfit: myOutfit, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize), glitchWild: S.glitchWild, idle: S.idle, chair: chairOf() }); }
+const chairOf = () => ({ type: S.chair, color: S.chairColor });
 const expressionsOf = () => S.expressions.map(({ id, face, talk }) => ({ id, face, talk }));
 function applyView() { friends?.place(); stage.setView(friends ? friends.myView(viewOf()) : viewOf()); sendConfig(); }
 
 // ---------- Avatar ----------
+let choosing = 0; // avatars that are being loaded
 async function loadUser(id, name) {
+  choosing++;
   $('userMsg').classList.remove('bad');
   $('userMsg').textContent = 'Loading avatar…';
   try {
-    await stage.loadUser(id);
+    myOutfit = tidyOutfit(await stage.loadUser(id));
     if (Number(id) !== S.userId || name) S.userName = name || '';
     S.userId = Number(id);
+    showIdle();
     save();
     sendConfig();
     $('userMsg').textContent = `Showing ${name ? `${name} (#${id})` : `user #${id}`}.`;
@@ -116,7 +123,22 @@ async function loadUser(id, name) {
     $('userMsg').classList.add('bad');
     $('userMsg').textContent = `Couldn't load that avatar: ${e.message}`;
   }
+  choosing--;
 }
+// Something else put on at Vortex shows up here, in OBS and at friends within a minute.
+async function checkOutfit() {
+  const id = S.userId;
+  if (id == null || choosing) return;
+  try {
+    const outfit = tidyOutfit(await fetchOutfit(id));
+    if (choosing || id !== S.userId || JSON.stringify(outfit) === JSON.stringify(myOutfit)) return;
+    await stage.loadOutfit(outfit);
+    if (choosing || id !== S.userId) return;
+    myOutfit = outfit;
+    sendConfig();
+  } catch { /* the next time */ }
+}
+setInterval(checkOutfit, 60000);
 
 let searchRun = 0;
 async function findUser() {
@@ -225,6 +247,7 @@ bindRange('bodyMove', pct, pushTracker);
 bindRange('smoothing', pct, () => { pushTracker(); applyView(); });
 bindRange('zoom', (v) => `${v.toFixed(2)}×`, applyView);
 bindRange('lift', (v) => v.toFixed(1), applyView);
+bindRange('across', (v) => v.toFixed(1), applyView);
 
 const pushMovement = () => { pushTracker(); syncMirror(); };
 for (const id of ['mirror', 'twist', 'legs']) bindCheck(id, pushMovement);
@@ -236,12 +259,12 @@ const syncArms = () => { $('armRows').hidden = !S.trackArms; $('trackArmsNote').
 bindCheck('trackArms', () => { syncArms(); pushTracker(); });
 syncArms();
 
-// Scroll on the avatar to zoom, drag it to move it up or down.
+// Scroll on the avatar to zoom, drag it to move it around.
 const clampTo = (id, v) => { const { min, max } = $(id); return Math.round(Math.min(max, Math.max(min, v)) * 100) / 100; };
 $('stage').addEventListener('wheel', (e) => { e.preventDefault(); change({ zoom: clampTo('zoom', S.zoom * Math.exp(-e.deltaY * 0.0008)) }); }, { passive: false });
 let drag = null;
-$('stage').addEventListener('pointerdown', (e) => { if (e.button === 0) { drag = { y: e.clientY, lift: S.lift }; $('stage').setPointerCapture(e.pointerId); } });
-$('stage').addEventListener('pointermove', (e) => { if (drag) change({ lift: clampTo('lift', drag.lift + ((e.clientY - drag.y) / $('stage').clientHeight) * ((S.framing === 'upper' ? 4.6 : 8.6) / S.zoom)) }); });
+$('stage').addEventListener('pointerdown', (e) => { if (e.button === 0) { drag = { x: e.clientX, y: e.clientY, across: S.across, lift: S.lift }; $('stage').setPointerCapture(e.pointerId); } });
+$('stage').addEventListener('pointermove', (e) => { if (drag) change({ across: clampTo('across', drag.across + (e.clientX - drag.x) * stage.perPixel()), lift: clampTo('lift', drag.lift + (e.clientY - drag.y) * stage.perPixel()) }); });
 for (const ev of ['pointerup', 'pointercancel']) $('stage').addEventListener(ev, () => { drag = null; });
 
 // ---------- Keyboard: the server reads the keys, only while this is on or a shortcut is set ----------
@@ -249,6 +272,7 @@ let recording = false; // a shortcut is being set, so none of them should go off
 function askKeys() {
   const shortcuts = S.expressions.filter((x) => x.keys).map((x) => ({ id: x.id, mods: x.keys.mods, code: x.keys.code }));
   if (S.glitchKeys) shortcuts.push({ id: 'glitch', mods: S.glitchKeys.mods, code: S.glitchKeys.code });
+  if (S.sitKeys) shortcuts.push({ id: 'sit', mods: S.sitKeys.mods, code: S.sitKeys.code });
   link.send({ type: 'keys', on: keysShown(), hide: S.keyHide, mouse: S.keyMouse, shortcuts, pause: recording });
 }
 function applyKeyboard() { syncEffect(); syncThemes(); syncMouse(); stage.setKeyboard(keyboardOf()); sendConfig(); }
@@ -262,6 +286,7 @@ function showKeys(state, message = '') {
   if (state !== 'error' || keysShown()) return;
   if (S.expressions.some((x) => x.keys)) faces.say(`Shortcuts don't work. ${message}`, true);
   if (S.glitchKeys) glitch.say(`The shortcut doesn't work. ${message}`, true);
+  if (S.sitKeys) sit.say(`The shortcut doesn't work. ${message}`, true);
 }
 function updateKeys() { showKeys(keysShown() ? 'starting' : 'off'); askKeys(); pushVr(); applyKeyboard(); }
 $('keyToggle').onclick = () => { S.keys = !keysShown(); keysAway = false; save(); updateKeys(); };
@@ -660,7 +685,7 @@ async function tick() {
   const pose = r ? r.pose : null;
   if (!vrLive) stage.setPose(pose);
   const now = performance.now();
-  if (!vrLive && now - lastSent > 30) {
+  if (!vrLive && now - lastSent > 14) {
     lastSent = now;
     link.send({ type: 'pose', pose: pose && { body: pose.body, head: pose.head, arms: pose.arms, legs: pose.legs } });
   }
@@ -1025,9 +1050,32 @@ $('glitchStop').onclick = () => link.send({ type: 'glitch', on: false });
 $('glitchNoKeys').onclick = () => { faces.stopRecording(); S.glitchKeys = null; save(); askKeys(); glitch.say(''); faces.render(); };
 bindRange('glitchWild', pct, () => { showGlitch(); sendConfig(); });
 
+// So does sitting down. The server remembers it, like the glitch, so that the shortcut works without this window.
+const sit = {
+  name: 'Sit down',
+  does: 'makes the avatar sit down or stand up',
+  get keys() { return S.sitKeys; },
+  set keys(keys) { S.sitKeys = keys; },
+  say(text, bad = false) { $('sitMsg').textContent = text; $('sitMsg').classList.toggle('bad', bad); },
+  draw(drawKeys) { drawKeys($('sitKeys'), sit); $('sitNoKeys').hidden = !S.sitKeys; },
+};
+function showSit() {
+  stage.setSeat({ on: S.sitting, ...chairOf() });
+  $('sitOn').checked = S.sitting;
+  $('chairColorRow').hidden = S.chair === 'none';
+}
+$('sitOn').onchange = () => link.send({ type: 'sit', to: $('sitOn').checked });
+$('sitNoKeys').onclick = () => { faces.stopRecording(); S.sitKeys = null; save(); askKeys(); sit.say(''); faces.render(); };
+bindValue('chair', () => { showSit(); sendConfig(); });
+bindValue('chairColor', () => { showSit(); sendConfig(); });
+showSit();
+const showIdle = () => stage.setIdle(S.idle, S.userId || 0);
+bindCheck('idle', () => { showIdle(); sendConfig(); });
+showIdle();
+
 const faces = createExpressions({
   list: S.expressions,
-  other: glitch,
+  others: [glitch, sit],
   getFaces,
   onChange: () => { save(); stage.setExpressions(expressionsOf()); sendConfig(); askKeys(); },
   onListen: (on) => { recording = on; askKeys(); },
@@ -1069,11 +1117,11 @@ friends = createFriends({
   save,
   tell,
   obsUrl,
-  getConfig: () => ({ userId: S.userId, name: S.userName || '', smoothing: viewOf().smoothing, talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), glitchWild: S.glitchWild }),
+  getConfig: () => ({ userId: S.userId, outfit: myOutfit, name: S.userName || '', smoothing: viewOf().smoothing, home: viewOf().home, talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), glitchWild: S.glitchWild, idle: S.idle, chair: chairOf() }),
   getView: viewOf,
   onPlace: () => { if (friends) stage.setView(friends.myView(viewOf())); },
 });
-const syncFriend = () => { $('friendOwn').hidden = S.friendTogether; friends.place(); };
+const syncFriend = () => { $('friendOwn').hidden = S.friendTogether; $('friendMine').hidden = S.friendSide === 'same'; friends.place(); };
 bindValue('friendSide', syncFriend);
 bindRange('friendGap', pct, syncFriend);
 bindRange('friendSize', pct, syncFriend);
