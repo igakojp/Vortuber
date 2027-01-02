@@ -1,7 +1,9 @@
 // Where the PCs of a group find each other. There is no server of our own: they meet on public message servers (MQTT), on a
 // channel that follows from the group's code. Everything is encrypted with that code, so those servers can't read it.
-// Only what is needed to connect goes this way. After that, the PCs talk directly to each other.
-const PLACES = ['wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+// What is needed to connect goes this way. After that the PCs talk directly to each other, and only when that doesn't work
+// the movement goes this way too.
+// The quickest first: that's where the movement goes, when it has to.
+const PLACES = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
 const LETTERS = '23456789ABCDEFGHJKMNPQRSTVWXYZ'; // none that look alike
 
 export function newCode() {
@@ -55,6 +57,8 @@ function visit(url, channel, { onOpen, onData, onClose }) {
   connect();
   return {
     send(data) { if (ready && ws.readyState === 1) ws.send(packet(0x30, text(channel), data)); },
+    get ready() { return ready && ws.readyState === 1; },
+    get busy() { return ws.bufferedAmount > 40000; },
     close() { left = true; clearTimeout(again); clearInterval(ping); ws.close(); },
   };
 }
@@ -67,28 +71,53 @@ export async function createMeeting(code, { onOpen, onMessage, onOnline }) {
   const channel = hex(bits.slice(32));
   const had = new Set(); // every message comes in once from each server
   let online = 0;
-  async function read(data) {
-    if (data.length < 30 || data.length > 9000) return;
+  const echo = PLACES.map(() => null); // the last fast message that hasn't come back to us yet, for each server
+  const badUntil = PLACES.map(() => 0);
+  async function read(data, place) {
+    if (data.length < 30 || data.length > 30000) return;
     let m;
     try { m = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, key, data.slice(12)))); } catch { return; }
-    if (!m || typeof m !== 'object' || typeof m.id !== 'string' || had.has(m.id)) return;
+    if (!m || typeof m !== 'object' || typeof m.id !== 'string') return;
+    if (echo[place]?.id === m.id) echo[place] = null;
+    if (had.has(m.id)) return;
     had.add(m.id);
     if (had.size > 2000) had.delete(had.values().next().value);
     onMessage(m);
   }
-  const visits = PLACES.map((url) => visit(url, channel, {
+  // One at a time, so everything stays in order.
+  let reading = Promise.resolve(), sending = Promise.resolve();
+  const visits = PLACES.map((url, place) => visit(url, channel, {
     onOpen() { online++; onOnline(online); onOpen(); },
-    onClose() { online--; onOnline(online); },
-    onData: read,
+    onClose() { online--; echo[place] = null; onOnline(online); },
+    onData(data) { reading = reading.then(() => read(data, place)).catch(() => {}); },
   }));
-  return {
-    async send(m) {
-      const id = hex(crypto.getRandomValues(new Uint8Array(8)));
-      had.add(id); // our own message comes back too
+  function post(m, to) {
+    const id = hex(crypto.getRandomValues(new Uint8Array(8)));
+    had.add(id); // our own message comes back too
+    const text = utf8.encode(JSON.stringify({ ...m, id }));
+    sending = sending.then(async () => {
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const data = join(iv, new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, utf8.encode(JSON.stringify({ ...m, id })))));
-      for (const v of visits) v.send(data);
+      const data = join(iv, new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, text)));
+      for (const v of to(id)) v.send(data);
+    }).catch(() => {});
+  }
+  return {
+    send(m) { post(m, () => visits); },
+    // For a lot of messages: through one server only. theirs: the servers the others are on too.
+    sendFast(m, theirs) {
+      post(m, (id) => {
+        const now = Date.now();
+        // Every message comes back to us as well. If one doesn't, that server isn't passing them on.
+        echo.forEach((e, i) => { if (e && now - e.at > 4000) { badUntil[i] = now + 10 * 60000; echo[i] = null; } });
+        const good = visits.map((v, i) => i).filter((i) => visits[i].ready && theirs.includes(i));
+        const i = good.find((x) => badUntil[x] < now) ?? good[0];
+        if (i === undefined) return visits;
+        if (visits[i].busy) return [];
+        echo[i] ||= { id, at: now };
+        return [visits[i]];
+      });
     },
+    get places() { return visits.flatMap((v, i) => (v.ready ? [i] : [])); },
     close() { for (const v of visits) v.close(); },
   };
 }

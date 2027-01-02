@@ -19,7 +19,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   const people = new Map(); // id -> { config, expression, glitch, waiting, timer, problem, hidden }, in the order they came
   const stages = createFriendStages($('stage'), { transparent: true, maxFps: 30 }, (id, text) => { const p = people.get(id); if (p && p.problem !== text) { p.problem = text; render(); } });
   let group = null; // the one you're in
-  let link = null, state = 'off', trouble = 0;
+  let link = null, state = 'off', trouble = 0, waiting = 0;
   let configTimer = 0, sentConfig = '';
   // What is on here now, for people who come later.
   let myTalk = false, myExpression = null, myGlitch = null, myPose = null;
@@ -132,11 +132,12 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
       name: g.name,
       nameAt: g.nameAt,
       onState(next) { if (link && link !== mineNow) return; if (next === 'full') { const name = g.name; leave(); say(`"${name}" is full. A group has room for ${MOST} people at the same time.`, true); return; } state = next; render(); },
-      onTrouble(n) { if (n !== trouble) { trouble = n; render(); } },
+      onTrouble(failing, all) { if (failing !== trouble || all !== waiting) { trouble = failing; waiting = all; render(); } },
       onName(name, at) { g.name = name; g.nameAt = at; save(); render(); },
       onMessage: hear,
+      onWay(id, backup) { const p = people.get(id); if (!p) return; p.backup = backup; if (!backup) welcome(id); render(); },
       onPeer(id, on) {
-        if (on) { people.set(id, { config: null, expression: null, glitch: null, waiting: null, timer: 0, problem: '', hidden: false }); welcome(id); } else {
+        if (on) { people.set(id, { config: null, expression: null, glitch: null, waiting: null, timer: 0, problem: '', hidden: false, backup: false }); welcome(id); } else {
           clearTimeout(people.get(id)?.timer);
           people.delete(id);
           place();
@@ -152,7 +153,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     link = null;
     group = null;
     state = 'off';
-    trouble = 0;
+    trouble = waiting = 0;
     old.leave();
     for (const p of people.values()) clearTimeout(p.timer);
     people.clear();
@@ -160,7 +161,6 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     place();
     render();
   }
-  const inviteText = (g) => `Join my VorTuber group "${g.name}"! In VorTuber, open Friends and paste this message under Join a group. Code: ${g.code}`;
 
   const button = (text, onclick, label) => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => onclick(b); if (label) b.setAttribute('aria-label', label); return b; };
   const line = (className, name, note, ...buttons) => {
@@ -179,17 +179,17 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     $('groupNone').hidden = !!group;
     $('groupIn').hidden = !group;
     $('groupsTitle').hidden = !S.groups.length;
-    $('groups').replaceChildren(...S.groups.map((g) => line('person', g.name, '', button('Join', () => warn('I understand, join', () => enter(g)), `Join ${g.name}`), button('Invite', (b) => copy(b, inviteText(g)), `Copy the invite to ${g.name}`),
+    $('groups').replaceChildren(...S.groups.map((g) => line('person', g.name, '', button('Join', () => warn('I understand, join', () => enter(g)), `Join ${g.name}`), button('Code', (b) => copy(b, g.code), `Copy the code of ${g.name}`),
       button(forgetting === g ? 'Sure?' : 'Remove', () => { if (forgetting === g) { S.groups = S.groups.filter((x) => x !== g); forgetting = null; save(); } else forgetting = g; render(); }, `Remove ${g.name}`))));
     if (!group) return;
     if (document.activeElement !== $('groupName')) $('groupName').value = group.name;
     const more = MOST - 1 - people.size;
     $('groupState').classList.toggle('bad', state === 'offline' && !people.size);
-    $('groupState').textContent = state === 'joining' ? 'Joining…' : state === 'offline' && !people.size ? "Can't reach the servers where groups meet. Check your internet. VorTuber keeps trying." : people.size ? (more ? '' : 'The group is full.') : 'Nobody else is here yet. Send the invite to your friends, and leave this on.';
+    $('groupState').textContent = state === 'joining' ? 'Joining…' : state === 'offline' && !people.size ? "Can't reach the servers where groups meet. Check your internet. VorTuber keeps trying." : people.size ? (more ? '' : 'The group is full.') : trouble ? '' : waiting ? `Connecting to ${waiting === 1 ? 'one person' : `${waiting} people`}…` : 'Nobody else is here yet. Send the code to your friends, and leave this on.';
     $('groupTrouble').hidden = !trouble || state !== 'on';
-    $('groupTrouble').textContent = `Can't connect to ${trouble === 1 ? 'one person' : `${trouble} people`}. VorTuber keeps trying. Some networks block direct connections.`;
+    $('groupTrouble').textContent = `Can't connect to ${trouble === 1 ? 'one person' : `${trouble} people`}. VorTuber keeps trying. Restart VorTuber on both PCs, so both have the newest version.`;
     const you = line('person', S.userName || 'You', S.userName ? 'You' : '');
-    $('people').replaceChildren(you, ...[...people].map(([id, p]) => line(`person${p.hidden ? ' off' : ''}`, nameOf(p), p.problem || (p.config ? '' : 'Connecting…'),
+    $('people').replaceChildren(you, ...[...people].map(([id, p]) => line(`person${p.hidden ? ' off' : ''}`, nameOf(p), p.problem || (!p.config ? 'Connecting…' : p.backup ? 'Not connected directly, so a bit less smooth' : ''),
       button(p.hidden ? 'Show' : 'Hide', () => hide(id), `${p.hidden ? 'Show' : 'Hide'} ${nameOf(p)}`),
       ...(p.config?.userId != null ? [button('OBS link', (b) => copy(b, `${obsUrl}?who=${p.config.userId}`), `Copy the OBS link for only ${nameOf(p)}`)] : []))));
   }
@@ -218,17 +218,17 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     S.groups.push(g);
     $('newGroup').value = '';
     enter(g);
-    copy($('groupInvite'), inviteText(g));
+    copy($('groupInvite'), g.code);
   }
   function join() {
     const text = $('joinCode').value.trim();
-    if (!text) return say('Paste the invite your friend sent you.', true);
+    if (!text) return say('Paste the code your friend sent you.', true);
     const code = findCode(text);
-    if (!code) return say("There is no group code in that. Copy your friend's whole message and try again.", true);
+    if (!code) return say("That isn't a whole group code. It looks like ABCD-EFGH-JKMN.", true);
     say('');
     warn('I understand, join', () => {
       let g = S.groups.find((x) => x.code === code);
-      if (!g) { g = { name: text.match(/group "(.{1,40}?)"!/)?.[1] || 'Group', code, nameAt: 0 }; S.groups.push(g); }
+      if (!g) { g = { name: 'Group', code, nameAt: 0 }; S.groups.push(g); }
       $('joinCode').value = '';
       enter(g);
     });
@@ -239,7 +239,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   $('newGroup').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); askMake(); } });
   $('joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } });
   $('joinCode').addEventListener('paste', () => setTimeout(() => { if (!$('groupWarning').open && findCode($('joinCode').value)) join(); })); // pasting is enough
-  $('groupInvite').onclick = () => copy($('groupInvite'), inviteText(group));
+  $('groupInvite').onclick = () => copy($('groupInvite'), group.code);
   $('groupLeave').onclick = () => { S.groupLast = ''; save(); leave(); };
   $('groupName').addEventListener('change', () => { const name = $('groupName').value.trim().slice(0, 40); if (!group) return; if (name) { group.name = name; group.nameAt = Math.max(Date.now(), group.nameAt + 1); save(); link.rename(name, group.nameAt); } $('groupName').value = group.name; });
   // A page in OBS that opens later gets everything within 2 seconds, and one that hears nothing any more hides the friends.

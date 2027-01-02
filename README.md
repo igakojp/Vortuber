@@ -95,16 +95,16 @@ A headset and two controllers move the head, body and arms. For full body, add t
 
 Put your friends' avatars next to yours, moving and talking live. Everyone needs VorTuber. It doesn't send voices, so talk in a call, for example on Discord.
 
-1. In **Friends**, type a name under **Make a group** and click **Make it**. Read the warning and accept it, and the invite is copied right away.
+1. In **Friends**, type a name under **Make a group** and click **Make it**. Read the warning and accept it, and the group's code is copied right away.
 2. Send it to your friends. They paste it under **Join a group** and accept the warning, and that's it. After a few seconds you all see each other, also in OBS.
 
-The group stays in your list, and the same invite keeps working. Next time everyone clicks **Join**, or turns on **Join again when VorTuber opens**. Up to 6 people can be in a group at the same time. More avatars take more power.
+The group stays in your list, and the same code keeps working. Next time everyone clicks **Join**, or turns on **Join again when VorTuber opens**. Up to 6 people can be in a group at the same time. More avatars take more power.
 
 Under **Place** you can change where your friends stand, the distance, their size and height. **Hide** removes someone from your picture only. To move someone around in OBS, turn off **Show everyone in the same OBS source**, click **OBS link** next to their name and add it as another Browser source.
 
 Recordings only show your own avatar.
 
-The PCs connect directly to each other, so everyone in the group can see your IP address. Anyone who has the invite can join, so only share it with people you trust and don't show it on stream. If someone has it who shouldn't, make a new group.
+The PCs connect directly to each other, so everyone in the group can see your IP address. Anyone who has the code can join, so only share it with people you trust and don't show it on stream. If someone has it who shouldn't, make a new group.
 
 ## Recording
 
@@ -140,7 +140,7 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 - **Face changes when you're quiet:** raise the mic trigger in **Voice**.
 - **Avatar leans when you sit normally:** click **Calibrate** again, or lower **Lean, turn and bounce** in **Movement**.
 - **Low fps:** the camera box says what is slow. For a slow PC, leave **Tracking quality** on **Automatic** or pick **Fast**. For a slow webcam, add light.
-- **Can't connect to a friend:** check that you both joined the same group and have the newest version. Some networks, such as at a school, block direct connections. Then it doesn't work there.
+- **Can't connect to a friend:** check that you both joined the same group, and restart VorTuber on both PCs so both have the newest version. Some networks, such as at a school, block direct connections. After about 15 seconds the movement then goes through public servers, which is a bit less smooth.
 
 ## Privacy
 
@@ -148,7 +148,7 @@ Your camera and mic are only used on your PC. OBS gets the movement, never the p
 Recordings are only saved on your PC. They show the avatar, never your camera, and have your voice only while **Record my voice** is on.
 The camera box only shows lines, unless you hold **Hold to show me**.
 The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC and are never saved.
-Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. They see that you type, but every key is swapped for a random one before it's sent. While you're in a group, VorTuber asks a server of Google and one of Cloudflare for your PC's public address, and the PCs find each other through three public message servers (EMQX, Mosquitto and HiveMQ). What goes through those is encrypted with the group's code, but like any website they can see your IP address.
+Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. They see that you type, but every key is swapped for a random one before it's sent. While you're in a group, VorTuber asks a server of Google and one of Cloudflare for your PC's public address, and the PCs find each other through three public message servers (EMQX, Mosquitto and HiveMQ). If a direct connection doesn't work, the movement goes through one of those too. What goes through them is encrypted with the group's code, but like any website they can see your IP address.
 Your headset, controllers and trackers are only read while **VR** is on.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.

@@ -2,11 +2,14 @@
 // tell each other there where they can be reached. To find that out, each PC asks a public server for its own address.
 import { readMessage } from './friend-data.js';
 import { createMeeting } from './friend-meet.js';
+import { createPacker, createUnpacker } from './friend-relay.js';
 
 export const MOST = 6; // people in a group at the same time, you included
 const ASK = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const MARK = 'VorTuber-';
 const TRY_FOR = 20000; // ms to connect to someone, before trying again
+const BACKUP_AFTER = 12000; // ms without a direct connection, before the movement goes through the meeting servers
+const TRY_AGAIN = 60000; // ms between tries for a direct connection, while the backup works
 
 const bytesTo64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const from64 = (s) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
@@ -69,15 +72,33 @@ const ready = (pc) => new Promise((ok) => {
 const isId = (v) => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v);
 
 // onState: 'joining', 'on', 'offline' (no meeting server can be reached) or 'full'. onPeer(id, on): someone came or left.
-// onTrouble(count): how many people are there but can't be connected to. onName(name, at): what the others call the group, and since when.
-export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, onName, onTrouble }) {
+// onWay(id, backup): how someone is reached changed. onTrouble(failing, waiting): how many people are there but can't be
+// connected to, and how many aren't connected at all. onName(name, at): what the others call the group, and since when.
+export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, onName, onTrouble, onWay = () => {} }) {
   const me = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const known = new Map(); // id -> { at, in, since }: who was heard of
   const peers = new Map(); // id -> { pc, sure, quick, on, own, since, knock }
+  const backups = new Map(); // id -> unpacker: who is reached through the meeting servers
   let meeting = null, left = false, inside = false, settle = 0, online = 0;
   const startAt = Date.now();
 
-  const hi = (to) => meeting?.send({ t: 'hi', from: me, to, in: inside, name, nameAt });
+  const hi = (to) => meeting?.send({ t: 'hi', from: me, to, in: inside, name, nameAt, places: meeting.places });
+  const packer = createPacker((n, list) => {
+    if (!backups.size || left) return;
+    const ids = [...backups.keys()];
+    meeting?.sendFast({ t: 'data', from: me, to: ids, n, list }, [0, 1, 2].filter((i) => ids.every((id) => known.get(id)?.places.includes(i))));
+  });
+  const room = () => new Set([...peers.keys(), ...backups.keys()]).size < MOST - 1;
+  function endBackup(id) { const b = backups.get(id); if (!b) return false; b.stop(); backups.delete(id); return true; }
+  function useBackup(id) {
+    if (backups.has(id) || peers.get(id)?.on || (!peers.has(id) && !room())) return;
+    backups.set(id, createUnpacker((m) => onMessage(id, m)));
+    meeting.send({ t: 'backup', from: me, to: id });
+    onPeer(id, true);
+    onWay(id, true);
+    trouble();
+  }
+  function lose(id) { known.delete(id); drop(id); if (endBackup(id)) onPeer(id, false); }
   function drop(id) {
     const p = peers.get(id);
     if (!p) return;
@@ -99,13 +120,14 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
         if (peers.get(id) !== p) return;
         const m = readMessage(e.data);
         if (!m) return;
-        if (m.type === 'bye') { known.delete(id); drop(id); } else onMessage(id, m);
+        if (m.type === 'bye') lose(id); else onMessage(id, m);
       };
       ch.onopen = () => {
         if (peers.get(id) !== p || p.on || p.sure.readyState !== 'open' || p.quick.readyState !== 'open') return;
         p.on = true;
+        p.since = Date.now();
         clearInterval(p.knock);
-        onPeer(id, true);
+        if (endBackup(id)) onWay(id, false); else onPeer(id, true);
         trouble();
       };
       ch.onclose = gone;
@@ -131,7 +153,7 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
     } catch { if (peers.get(id) === p) drop(id); }
   }
   async function answer(id, other) {
-    if (!peers.has(id) && peers.size >= MOST - 1) return;
+    if (!peers.has(id) && !backups.has(id) && !room()) return;
     const p = start(id);
     try {
       await p.pc.setRemoteDescription({ type: 'offer', sdp: other.sdp('actpass') });
@@ -144,24 +166,37 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
   }
 
   async function hear(m) {
-    if (left || !isId(m.from) || m.from === me || (m.to && m.to !== me)) return;
-    if (m.t === 'bye') { known.delete(m.from); drop(m.from); trouble(); return; }
+    if (left || !isId(m.from) || m.from === me) return;
+    if (m.t === 'data') {
+      if (!Array.isArray(m.to) || !m.to.includes(me)) return;
+      if (known.has(m.from)) known.get(m.from).at = Date.now();
+      backups.get(m.from)?.take(m.n, m.list);
+      return;
+    }
+    if (m.to && m.to !== me) return;
+    if (m.t === 'bye') { lose(m.from); trouble(); return; }
     if (m.t === 'hi') {
       const was = known.get(m.from);
       if (!was && known.size >= 40) return;
       const first = !was, entered = !was?.in && m.in === true;
-      known.set(m.from, { since: entered ? Date.now() : 0, ...was, at: Date.now(), in: m.in === true });
+      known.set(m.from, { since: entered ? Date.now() : 0, ...was, at: Date.now(), in: m.in === true, places: Array.isArray(m.places) ? m.places.slice(0, 3) : [] });
       if (entered) known.get(m.from).since = Date.now();
       if (first || entered) hi(m.from);
       if (typeof m.name === 'string' && m.name && Number.isSafeInteger(m.nameAt) && m.nameAt > nameAt) { name = m.name.slice(0, 40); nameAt = m.nameAt; onName(name, nameAt); } // the newest name counts
       look();
       return;
     }
+    if (inside && m.t === 'backup' && known.has(m.from)) {
+      const p = peers.get(m.from);
+      if (p?.on) { if (Date.now() - p.since < 5000) return; drop(m.from); } // they lost the connection, and here it isn't noticed yet
+      useBackup(m.from);
+      return;
+    }
     if (!inside || (m.t !== 'call' && m.t !== 'answer') || typeof m.code !== 'string') return;
     let other;
     try { other = await readCode(m.code); } catch { return; }
     if (left) return;
-    if (!known.has(m.from)) known.set(m.from, { at: Date.now(), in: true, since: Date.now() });
+    if (!known.has(m.from)) known.set(m.from, { at: Date.now(), in: true, since: Date.now(), places: [] });
     if (m.t === 'call' && !other.answerTo && m.from < me) answer(m.from, other);
     else if (m.t === 'answer') {
       const p = peers.get(m.from);
@@ -169,7 +204,10 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
       try { await p.pc.setRemoteDescription({ type: 'answer', sdp: other.sdp('active') }); knockOn(m.from, p, other.ways); } catch { drop(m.from); }
     }
   }
-  const trouble = () => onTrouble([...known].filter(([id, k]) => k.in && !peers.get(id)?.on && Date.now() - k.since > 25000).length);
+  const trouble = () => {
+    const waiting = [...known].filter(([id, k]) => k.in && !peers.get(id)?.on && !backups.has(id)).map(([, k]) => k);
+    onTrouble(waiting.filter((k) => Date.now() - k.since > 25000).length, waiting.length);
+  };
   // Calls everyone who is there and isn't connected.
   function look() {
     if (!inside || left) return;
@@ -177,9 +215,11 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
     for (const [id, k] of known) {
       const p = peers.get(id);
       if (p?.on) { k.at = now; continue; }
-      if (p && now - p.since > TRY_FOR) drop(id);
-      if (now - k.at > 50000) { known.delete(id); drop(id); continue; }
-      if (k.in && me < id && !peers.has(id) && peers.size < MOST - 1) call(id);
+      if (now - k.at > (backups.has(id) ? 15000 : 50000)) { lose(id); continue; }
+      if (p && now - p.since > TRY_FOR) { drop(id); k.again = backups.has(id) ? now + TRY_AGAIN : 0; }
+      if (k.in && me < id && !peers.has(id) && now > (k.again || 0) && (backups.has(id) || room())) call(id);
+      // Ask for the backup until they answer. An older version doesn't.
+      if (k.in && !backups.has(id) && now - k.since > BACKUP_AFTER && now - (k.asked || 0) > 4000) { k.asked = now; meeting.send({ t: 'backup', from: me, to: id }); }
     }
     trouble();
   }
@@ -203,6 +243,8 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
     window.removeEventListener('pagehide', byeNow);
     const old = [...peers.values()], m = meeting;
     for (const p of old) clearInterval(p.knock);
+    packer.stop();
+    for (const id of [...backups.keys()]) endBackup(id);
     peers.clear();
     setTimeout(() => { for (const p of old) p.pc.close(); m?.close(); }, 400); // the goodbye needs a moment to get there
   }
@@ -219,8 +261,7 @@ export function joinGroup({ code, name, nameAt = 0, onState, onPeer, onMessage, 
   return {
     leave,
     rename(next, at) { name = next; nameAt = at; hi(); },
-    send(m, fast = false) { const text = JSON.stringify(m); for (const p of peers.values()) put(p, text, fast); },
-    sendTo(id, m) { const p = peers.get(id); if (p) put(p, JSON.stringify(m), false); },
-    get people() { return [...peers].filter(([, p]) => p.on).map(([id]) => id); },
+    send(m, fast = false) { const text = JSON.stringify(m); for (const p of peers.values()) put(p, text, fast); if (backups.size) packer.add(m); },
+    sendTo(id, m) { const p = peers.get(id); if (p?.on) put(p, JSON.stringify(m), false); else if (backups.has(id)) packer.add(m); },
   };
 }
