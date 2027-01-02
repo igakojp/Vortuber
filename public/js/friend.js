@@ -4,8 +4,7 @@ import { newCode, findCode } from './friend-meet.js';
 import { createFriendStages, placesOf } from './friend-stage.js';
 
 const $ = (id) => document.getElementById(id);
-// The others see that you type, but never what: every key is swapped for another one.
-const ANY_KEY = ['3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '1e', '1f', '20', '21', '22', '23', '24', '25', '2d', '2e', '2f', '30', '31', '32'];
+const WARNING = 2; // goes up when the warning says something new, so everyone gets to see it
 const round = (v) => (typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : Array.isArray(v) ? v.map(round) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, round(x)])) : v);
 async function copy(button, text) {
   const was = button.textContent;
@@ -24,7 +23,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   // What is on here now, for people who come later.
   let myTalk = false, myExpression = null, myGlitch = null, myPose = null;
   let count = 1, poseAt = 0, mouseAt = 0, move = [0, 0];
-  const shownAs = new Map(); // the real key -> the one the others see
+  const held = new Set(); // keys that are down. With "Hide which keys I press" the server already swapped them for others.
 
   const nameOf = (p) => p.config?.name || (p.config?.userId != null ? `Player #${p.config.userId}` : 'Someone');
   const shown = () => [...people].filter(([, p]) => p.config && !p.hidden);
@@ -97,16 +96,15 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
       if (people.size && (gone || (m.pose && performance.now() - poseAt > 28))) { poseAt = performance.now(); link.send(poseNow(), !gone); } // losing you has to arrive
       return;
     }
-    if (!people.size) { shownAs.clear(); return; }
+    if (!people.size) { held.clear(); return; }
     if (m.type === 'config') sendConfig();
     else if (m.type === 'talk') link.send({ type: 'talk', on: m.on });
     else if (m.type === 'expression' && 'id' in m) link.send({ type: 'expression', id: m.id });
     else if (m.type === 'glitch' && 'at' in m) link.send(glitchNow());
     else if (m.type === 'key') {
-      if (m.down === shownAs.has(m.code)) return;
-      if (m.down) shownAs.set(m.code, ANY_KEY[Math.floor(Math.random() * ANY_KEY.length)]);
-      link.send({ type: 'key', code: shownAs.get(m.code), down: m.down });
-      if (!m.down) shownAs.delete(m.code);
+      if (m.down === held.has(m.code)) return;
+      if (m.down) held.add(m.code); else held.delete(m.code);
+      link.send({ type: 'key', code: m.code, down: m.down });
     } else if (m.type === 'click') link.send({ type: 'click', button: m.button, down: m.down });
     else if (m.type === 'wheel') link.send({ type: 'wheel', by: m.by });
     else if (m.type === 'mouse') {
@@ -209,7 +207,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   let accepted = null;
   function warn(label, go) { accepted = go; $('warnOk').textContent = label; $('groupWarning').showModal(); }
   $('warnCancel').onclick = () => $('groupWarning').close();
-  $('warnOk').onclick = () => { const go = accepted; $('groupWarning').close(); go?.(); };
+  $('warnOk').onclick = () => { const go = accepted; S.groupWarned = WARNING; save(); $('groupWarning').close(); go?.(); };
   $('groupWarning').addEventListener('close', () => { accepted = null; });
 
   function make() {
@@ -248,6 +246,6 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   // Back into the group after an update, or after opening VorTuber if that's wanted.
   const again = sessionStorage.getItem('group') || (S.groupAuto && S.groupLast);
   const g = again && S.groups.find((x) => x.code === again);
-  if (g) setTimeout(enter, 0, g);
+  if (g) setTimeout(() => { if (S.groupWarned === WARNING) enter(g); else warn('I understand, join', () => enter(g)); });
   return { mine, place, myView };
 }

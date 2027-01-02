@@ -66,7 +66,7 @@ A hand the camera can see moves as usual, and a hand it can't see types. Turn of
 
 Under **Lights** you can pick an effect, such as fire, rain, or keys that light up, ripple or heat up when you press them. **Keyboard lights** turns them off.
 
-Viewers could read what you type. Turn the keyboard off or tick **Hide which keys I press** before you type a password.
+Viewers and friends in your group could read what you type. Turn the keyboard off or tick **Hide which keys I press** before you type a password.
 Windows hides keys and clicks in programs that run as administrator. To show those too, quit VorTuber, right-click its icon on the desktop and pick **Run as administrator**.
 
 ## Mouse
@@ -148,7 +148,7 @@ Your camera and mic are only used on your PC. OBS gets the movement, never the p
 Recordings are only saved on your PC. They show the avatar, never your camera, and have your voice only while **Record my voice** is on.
 The camera box only shows lines, unless you hold **Hold to show me**.
 The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC and are never saved.
-Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. They see that you type, but every key is swapped for a random one before it's sent. While you're in a group, VorTuber asks a server of Google and one of Cloudflare for your PC's public address, and the PCs find each other through three public message servers (EMQX, Mosquitto and HiveMQ). If a direct connection doesn't work, the movement goes through one of those too. What goes through them is encrypted with the group's code, but like any website they can see your IP address.
+Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. While **Keyboard** is on they also see which keys you press, unless **Hide which keys I press** is on: then every key is swapped for a random one before it's sent. While you're in a group, VorTuber asks a server of Google and one of Cloudflare for your PC's public address, and the PCs find each other through three public message servers (EMQX, Mosquitto and HiveMQ). If a direct connection doesn't work, the movement goes through one of those too. What goes through them is encrypted with the group's code, but like any website they can see your IP address.
 Your headset, controllers and trackers are only read while **VR** is on.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.

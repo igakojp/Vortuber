@@ -16,7 +16,7 @@ const keyboard = all({
   on: yes, size: number(0.6, 1.4, 1), side: number(-3, 3, 0), height: number(-1.5, 1.5, 0), turned: yes,
   form: one('full', 'tkl', '75', '60'), language: one('us', 'uk', 'jp', 'de', 'fr', 'es'),
   effect, mouseEffect: effect, color: color('#ffffff'), color2: color('#101828'), speed: number(0.25, 3, 1), bright: number(0.1, 1.5, 1), glow: yes, strip: yes,
-  mouse: yes, mouseArea: one('all', 'one'), mouseLeft: yes, mouseArm: one('type', 'camera', 'mouse'),
+  mouse: yes, mouseNumbers: yes, mouseArea: one('all', 'one'), mouseLeft: yes, mouseArm: one('type', 'camera', 'mouse'),
   mouseBuild: all({ type: one('gaming', ...MOUSE_TYPES.map((t) => t.id)), size: number(0.6, 1.5, 1), long: number(0.7, 1.3, 1), wide: number(0.7, 1.3, 1), tall: number(0.6, 1.4, 1),
     sides: one(...COUNTS), both: yes, top: one('0', '1', '2'), front: one('0', '1', '2'), holes: yes, grip: yes, cable: yes, pad: one('rect', 'wide', 'round', 'none'), padSize: number(0.7, 1.5, 1) }),
   mouseLook: all({ match: yes, body: color('#1d1e20'), main: color('#1d1e20'), side: color('#2c2e31'), wheel: color('#19191b'), ball: color('#b3262b'),

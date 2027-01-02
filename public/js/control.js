@@ -30,7 +30,7 @@ const defaults = {
   obsSize: '0', recSize: '2160', recWide: 1080, recHigh: 1920, recVoice: true,
   glitchWild: 1, glitchKeys: null,
   friendSide: 'around', friendGap: 1, friendSize: 1, friendLift: 0, friendTogether: true,
-  groups: [], groupHidden: [], groupAuto: false, groupLast: '',
+  groups: [], groupHidden: [], groupAuto: false, groupLast: '', groupWarned: 0,
 };
 const stored = readStore();
 const S = { ...defaults, ...stored };
@@ -1069,7 +1069,7 @@ friends = createFriends({
   save,
   tell,
   obsUrl,
-  getConfig: () => ({ userId: S.userId, name: S.userName || '', smoothing: viewOf().smoothing, talkFace: S.talkFace, expressions: expressionsOf(), keyboard: { ...keyboardOf(), mouseNumbers: false }, glitchWild: S.glitchWild }),
+  getConfig: () => ({ userId: S.userId, name: S.userName || '', smoothing: viewOf().smoothing, talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), glitchWild: S.glitchWild }),
   getView: viewOf,
   onPlace: () => { if (friends) stage.setView(friends.myView(viewOf())); },
 });
