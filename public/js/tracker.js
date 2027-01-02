@@ -43,6 +43,22 @@ const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
 const norm = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const avg = (...ps) => ps.reduce((s, p) => [s[0] + p[0] / ps.length, s[1] + p[1] / ps.length, s[2] + p[2] / ps.length], [0, 0, 0]);
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// Arm lengths in shoulder widths, as the body model sees them.
+const UPPER_ARM = 0.8, FOREARM = 0.7;
+// Where the elbow has to be when only the shoulder and the wrist are known: an elbow hangs down, outward and a little
+// back. r: from the shoulder to the wrist, out: -1 or 1, away from the body.
+function bendElbow(r, out) {
+  const long = clamp(len(r), 0.15, (UPPER_ARM + FOREARM) * 0.995);
+  const way = norm(r);
+  const along = (UPPER_ARM ** 2 - FOREARM ** 2 + long ** 2) / (2 * long);
+  const bend = Math.sqrt(Math.max(0, UPPER_ARM ** 2 - along ** 2));
+  const hang = [out * 0.5, -1, -0.35];
+  const k = dot(hang, way);
+  const side = norm(hang.map((v, j) => v - way[j] * k));
+  return way.map((v, j) => v * along + side[j] * bend);
+}
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
 // One model on its own thread. It takes one picture at a time.
@@ -123,15 +139,12 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
   const settings = { mirror: true, reach: 1.0, follow: 0.6, body: 1, legs: true, twist: false, depth: 1.0, smoothing: 0.5, arms: true, face: !!faceLm };
   const calib = loadCalib();
   const filters = new Map();
-  const armState = [0, 1].map(() => ({ on: false, seen: 0, last: null, side: createArmSide(), hw: null, pw: null, noise: 0, hold: false, leftAt: 0, pin: 0, handAt: -1e9, raw: null, rawT: 0, d: [0, 1, 0], gap: null, hidden: false, awayAt: 0, out: false, aside: false }));
+  const armState = [0, 1].map(() => ({ on: false, seen: 0, last: null, side: createArmSide(), hw: null, pw: null, noise: 0, hold: false, leftAt: 0, pin: 0, handAt: -1e9, raw: null, rawT: 0, d: [0, 1, 0], elbow: 1, roll: 0, gap: null, hidden: false, awayAt: 0, out: false, aside: false }));
   let faceHeld = null; // the last head angle and distance the face gave
   let headNow = null;
   let bothSeen = 0; // pictures in a row with both hands in view
   let headSrc = { src: '', t: 0 };
   let lastScale = 0.4;
-  let pastNow = 0.3;
-  let crossed = false; // the arms are crossed
-  let touching = false;
   let lastWrists = null; // [own left, own right] in the picture before, to notice when they get mixed up
   let mixedSince = 0;
   const legOn = [false, false];
@@ -173,23 +186,31 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
   }
 
   // Hands that are close together sometimes swap names for a few pictures. Real hands can't trade places
-  // in an instant, so if swapping them back fits the last picture much better, do that.
+  // in an instant, so if swapping them back fits much better, do that. Hands that pass each other
+  // keep going and hands that clap turn around, so it has to fit better than both.
   function fixMixup(img, world, now) {
     const spot = (i) => [img[i].x, img[i].y];
     const far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
     if (Math.min(img[L.wrist].visibility ?? 1, img[R.wrist].visibility ?? 1) < 0.4) return; // one is only a guess
-    if (lastWrists && now - lastWrists.t < 300) {
+    const was = lastWrists && now - lastWrists.t < 300 ? lastWrists : null;
+    const dt = was ? now - was.t : 1;
+    if (was) {
       const [l, r] = [spot(L.wrist), spot(R.wrist)];
-      const same = far(l, lastWrists.l) + far(r, lastWrists.r);
-      const swapped = far(l, lastWrists.r) + far(r, lastWrists.l);
-      if (swapped < same * 0.7) {
+      const mixed = [0, dt].every((on) => { // where they were, and where they were going
+        const [toL, toR] = [[was.l, was.vl], [was.r, was.vr]].map(([p, v]) => p.map((x, j) => x + v[j] * on));
+        const same = far(l, toL) + far(r, toR);
+        return same > 0.03 && far(l, toR) + far(r, toL) < same * 0.7;
+      });
+      if (mixed) {
         if (!mixedSince) mixedSince = now;
         if (now - mixedSince < 700) { // if it stays that way, it wasn't a mix-up
           for (const k of ['wrist', 'pinky', 'index']) for (const p of [img, world]) [p[L[k]], p[R[k]]] = [p[R[k]], p[L[k]]];
         } else mixedSince = 0;
       } else mixedSince = 0;
     }
-    lastWrists = { l: spot(L.wrist), r: spot(R.wrist), t: now };
+    const [l, r] = [spot(L.wrist), spot(R.wrist)];
+    const speed = (p, q, v) => p.map((x, j) => (v[j] + (x - q[j]) / dt) / 2);
+    lastWrists = { l, r, t: now, vl: was ? speed(l, was.l, was.vl) : [0, 0], vr: was ? speed(r, was.r, was.vr) : [0, 0] };
   }
 
   async function detect(video, now = performance.now()) {
@@ -484,15 +505,13 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       if (st.hidden) {
         const other = armState[1 - i];
         const g = st.gap;
-        const size = Math.hypot(...g.v);
-        if (size > 0.3) g.v = g.v.map((v) => v * 0.95); // it is behind the other hand, so quite close
         const raw = [other.raw[0] + g.v[0] * scaleImg, other.raw[1] + g.v[1] * scaleImg, 0];
         st.raw = raw;
         st.rawT = t;
         draw(s.wrist, raw);
         end = [filt(`${key}x`, raw[0], t, 1.5), filt(`${key}y`, raw[1], t, 1.5), 0];
         endZ = other.z + g.z;
-        d = norm(st.d.map((v, j) => v + ((j ? other.d[j] : -other.d[0]) - v) * 0.05)); // ease into mirroring the other arm
+        d = st.d;
         lines[i] = { x: (end[0] - mid[0]) / scaleImg, y: (end[1] - mid[1]) / scaleImg, d };
       } else if (h || wristOk || st.out || st.hold) {
         // The arm lies on the line from the elbow to the wrist, so bending the hand doesn't move it.
@@ -529,7 +548,23 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
         const w = [filt(`${key}x`, raw[0], t, beta), filt(`${key}y`, raw[1], t, beta), 0];
         draw(s.wrist, raw);
         const line = [(w[0] - e[0]) / scaleImg, (w[1] - e[1]) / scaleImg, (wz - we[2]) / swWorld];
+        // Depth is the least certain. The more of the forearm shows in the picture, the less it can point at the camera.
+        const across = Math.hypot(ww[0] - we[0], ww[1] - we[1]) / swWorld;
+        const deep = Math.sqrt(Math.max(0, FOREARM ** 2 - across ** 2));
+        line[2] = clamp(line[2], -0.15 - deep * 0.3, 0.15 + deep);
         d = len(line) > 0.05 ? norm(line) : norm(sub(ww, we));
+        // An elbow outside of the picture is only a guess. Then the shoulder and the wrist say where it is.
+        const el = img[s.elbow];
+        const sure2 = st.out ? 1 : clamp((vis(s.elbow) - 0.5) / 0.3, 0, 1) * clamp((0.99 - el.y) / 0.05, 0, 1) * clamp((0.5 - Math.abs(el.x - 0.5)) / 0.04, 0, 1);
+        st.elbow = st.on ? st.elbow + (sure2 - st.elbow) * 0.2 : sure2;
+        if (st.elbow < 0.99) {
+          // In metres, because a hand near the camera looks bigger and further from the shoulder than it is.
+          const r = sub(ww, wsh).map((v) => v / swWorld);
+          r[2] = clamp(r[2], -0.3, 1.4);
+          const worked = norm(sub(r, bendElbow(r, i ? 1 : -1)));
+          d = norm(worked.map((v, j) => v + (d[j] - v) * st.elbow));
+        }
+        d = norm(d.map((v, j) => filt(`${key}d${j}`, v, t, 3)));
         end = w;
         endZ = wz;
         if (st.on && calm > 0) { // a noisy body model also shakes the depth and the tilt
@@ -554,9 +589,20 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
 
       // Which way the front of the arm faces. With "Turn arms with my wrists" the knuckles decide.
       let side = st.side(d, t);
-      if (settings.twist && h) {
-        const HW = (j) => { const v = toWorld(h.world[j]); return [filt(`${key}h${j}x`, v[0], t), filt(`${key}h${j}y`, v[1], t), filt(`${key}h${j}z`, v[2], t)]; };
-        side = norm(sub(HW(5), HW(17)));
+      if (settings.twist || Math.abs(st.roll) > 0.01) {
+        const up = cross(d, side);
+        if (settings.twist && h) {
+          const HW = (j) => { const v = toWorld(h.world[j]); return [filt(`${key}h${j}x`, v[0], t), filt(`${key}h${j}y`, v[1], t), filt(`${key}h${j}z`, v[2], t)]; };
+          const palm = norm(sub(HW(5), HW(17)));
+          const [x, y] = [dot(palm, side), dot(palm, up)];
+          // Turn there gradually, and the way round that is nearer. Knuckles in line with the arm say nothing.
+          if (Math.hypot(x, y) > 0.4) {
+            const more = Math.atan2(y, x) - st.roll;
+            st.roll += Math.atan2(Math.sin(more), Math.cos(more)) * 0.2;
+            st.roll = Math.atan2(Math.sin(st.roll), Math.cos(st.roll));
+          }
+        } else if (!settings.twist || t - st.handAt > 1500) st.roll *= 0.95; // back to normal without the hand
+        side = side.map((v, j) => v * Math.cos(st.roll) + up[j] * Math.sin(st.roll));
       }
       const rel = [
         ((end[0] - mid[0]) / scaleImg) * settings.reach,
@@ -579,26 +625,8 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       });
     }
 
-    // The arm ends a little past the wrist, still on its line. When the two arms point at each other, slide
-    // them along their lines until they meet: never past each other, and further out if the hands touch.
-    let past = 0.3;
-    const [a0, a1] = lines;
-    const closing = a0 && a1 ? a0.d[0] - a1.d[0] : 0;
-    // Touching hands wobble past each other a little; only a clear distance counts as crossed.
-    if (!settings.arms) crossed = false;
-    if (a0 && a1) crossed = a1.x - a0.x < (crossed ? 0 : -0.25);
-    if (closing > 0.1 && !crossed) {
-      const meet = Math.max(0, a1.x - a0.x) / closing;
-      const level = Math.abs(a0.y + a0.d[1] * meet - a1.y - a1.d[1] * meet) < 0.5;
-      const tips = (h) => avg(...[8, 12, 16, 20].map((j) => toPic(h.img[j])));
-      if (handFor[0] && handFor[1]) touching = len(sub(tips(handFor[0]), tips(handFor[1]))) < (touching ? 0.65 : 0.4) * scaleImg;
-      else if (meet > 1.4) touching = false;
-      const far = touching ? 1.1 : 0.6;
-      if (meet < 0.3) past = meet * 0.9;
-      else if (level) past = 0.3 + (meet * 0.9 - 0.3) * clamp((far + 0.3 - meet) / 0.3, 0, 1);
-    }
-    pastNow += (past - pastNow) * (past < 0.3 ? 0.5 : 0.15); // slide slowly, so a wrong guess for one picture does not show
-    past = pastNow;
+    // The arm ends a little past the wrist, still on its line.
+    const past = 0.3;
     lines.forEach((a, i) => {
       if (!a) return;
       const rel = arms[i].rel;
@@ -621,7 +649,6 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       body: { x: r3(body.x), y: r3(body.y), roll: r3(body.roll), yaw: r3(body.yaw), pitch: r3(body.pitch) },
       head: { yaw: r3(head.yaw), pitch: r3(head.pitch), roll: r3(head.roll) },
       arms,
-      crossed,
       legs,
       drawn,
       drawnHands,

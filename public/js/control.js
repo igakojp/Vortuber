@@ -8,6 +8,7 @@ import { startRecording } from './recorder.js';
 import { createLink } from './link.js';
 import { startVoice } from './voice.js';
 import { createExpressions } from './expressions.js';
+import { createFriends } from './friend.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'vortuber:settings';
@@ -19,7 +20,7 @@ const defaults = {
   keyForm: 'full', keyLanguage: 'us', keyEffect: 'still', keyColor: '#ffffff', keyColor2: '#101828', keySpeed: 1, keyBright: 1, keyGlow: true,
   keyLights: true, keyMouseLights: true, keyMouseEffect: 'same',
   keyMouse: true, keyMouseArea: 'all', keyMouseLeft: false, keyMouseArm: 'type', keyStrip: false, keyCase: '#28292c', keyCaps: '#1d1e20', keySides: '#1d1e20', keyEnter: '#1d1e20',
-  vr: false, vrTurn: false, vrHideKeys: true,
+  vr: false, vrTurn: false,
   mouseType: 'gaming', mouseSize: 1, mouseLong: 1, mouseWide: 1, mouseTall: 1,
   mouseSides: '2', mouseBoth: false, mouseTop: '0', mouseFront: '0', mouseNumbers: false, mouseHoles: false, mouseGrip: false, mouseCable: false,
   mouseMatch: true, mouseBody: '#1d1e20', mouseMain: '#1d1e20', mouseSide: '#2c2e31', mouseWheel: '#19191b', mouseBall: '#b3262b',
@@ -28,6 +29,7 @@ const defaults = {
   micId: '', micThreshold: 0.45, talkFace: 354, autoStart: false, tab: 'setup',
   obsSize: '0', recSize: '2160', recWide: 1080, recHigh: 1920, recVoice: true,
   glitchWild: 1, glitchKeys: null,
+  friendSide: 'right', friendGap: 1, friendSize: 1, friendLift: 0, friendTogether: true,
 };
 const stored = readStore();
 const S = { ...defaults, ...stored };
@@ -53,7 +55,9 @@ function readStore() { try { return JSON.parse(localStorage.getItem(STORE) || '{
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch {} }
 
 const stage = createStage($('stage'), { transparent: true, maxFps: 30 });
+let friends = null; // the other player's avatar
 const link = createLink((m) => {
+  friends?.mine(m);
   if (m.type === 'key') stage.pressKey(m.code, m.down);
   else if (m.type === 'mouse' || m.type === 'click' || m.type === 'wheel') stage.useMouse(m);
   else if (m.type === 'keys') showKeys(m.state, m.message);
@@ -63,6 +67,9 @@ const link = createLink((m) => {
   else if (m.type === 'expression') { stage.setExpression(m.id); faces.show(m.id); }
   else if (m.type === 'glitch') { glitchAt = m.at; showGlitch(); }
 });
+// What goes to the pages in OBS about your avatar goes to a friend too.
+const tell = link.send;
+link.send = (m) => { tell(m); friends?.mine(m); };
 link.onStatus((ok) => {
   $('linkStatus').textContent = ok ? 'Connected' : 'VorTuber is not running';
   $('linkStatus').classList.toggle('ok', ok);
@@ -71,9 +78,12 @@ link.onStatus((ok) => {
 
 const viewOf = () => ({ framing: S.framing, zoom: S.zoom, lift: S.lift, smoothing: S.smoothing * 0.6 });
 const mouseEffect = () => (S.keyMouseEffect === 'same' ? S.keyEffect : S.keyMouseEffect);
-// With the headset on, both hands hold controllers, so the keyboard and the mouse make room.
+// In VR the arms follow your hands while the keyboard is off, and use the keyboard and mouse while it's on.
+// Starting VR turns it off once. It comes back when VR ends, unless you clicked the button meanwhile.
 let vrLive = false;
-const keysShown = () => S.keys && !(vrLive && S.vrHideKeys);
+let vrMet = false; // you wore the headset since VR started
+let keysAway = false; // VR turned the keyboard off
+const keysShown = () => S.keys && !keysAway;
 const keyboardOf = () => ({
   on: keysShown(), size: S.keySize, side: S.keySide, height: S.keyHeight, turned: S.keyTurned, form: S.keyForm, language: S.keyLanguage,
   effect: S.keyLights ? S.keyEffect : 'off', mouseEffect: S.keyMouseLights ? mouseEffect() : 'off', color: S.keyColor, color2: S.keyColor2, speed: S.keySpeed, bright: S.keyBright, glow: S.keyGlow, strip: S.keyStrip,
@@ -88,7 +98,7 @@ const keyboardOf = () => ({
 });
 function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize), glitchWild: S.glitchWild }); }
 const expressionsOf = () => S.expressions.map(({ id, face, talk }) => ({ id, face, talk }));
-function applyView() { stage.setView(viewOf()); sendConfig(); }
+function applyView() { friends?.place(); stage.setView(friends ? friends.myView(viewOf()) : viewOf()); sendConfig(); }
 
 // ---------- Avatar ----------
 async function loadUser(id, name) {
@@ -142,7 +152,7 @@ $('userQuery').addEventListener('keydown', async (e) => {
 });
 
 // ---------- Tabs ----------
-const TABS = ['setup', 'voice', 'faces', 'move', 'keys', 'mouse', 'view'];
+const TABS = ['setup', 'voice', 'faces', 'move', 'keys', 'mouse', 'friend', 'view'];
 function showTab(name) {
   S.tab = TABS.includes(name) ? name : 'setup';
   save();
@@ -242,17 +252,18 @@ function askKeys() {
 }
 function applyKeyboard() { syncEffect(); syncThemes(); syncMouse(); stage.setKeyboard(keyboardOf()); sendConfig(); }
 function showKeys(state, message = '') {
-  const real = S.keys ? state : 'off', away = S.keys && !keysShown();
-  $('keyToggle').setAttribute('aria-pressed', String(S.keys));
-  $('keyState').textContent = away ? 'Hidden in VR' : { on: 'On', starting: 'Starting…', error: 'Problem' }[real] || 'Off';
+  const real = keysShown() ? state : 'off';
+  $('keyToggle').setAttribute('aria-pressed', String(keysShown()));
+  $('keyState').textContent = { on: 'On', starting: 'Starting…', error: 'Problem' }[real] || 'Off';
   $('keyMsg').classList.toggle('bad', real === 'error');
   $('keyMsg').textContent = real === 'error' ? message : '';
-  $('keyOffNote').hidden = $('mouseOffNote').hidden = S.keys;
-  if (state !== 'error' || S.keys) return;
+  $('keyOffNote').hidden = $('mouseOffNote').hidden = keysShown();
+  if (state !== 'error' || keysShown()) return;
   if (S.expressions.some((x) => x.keys)) faces.say(`Shortcuts don't work. ${message}`, true);
   if (S.glitchKeys) glitch.say(`The shortcut doesn't work. ${message}`, true);
 }
-$('keyToggle').onclick = () => { S.keys = !S.keys; save(); showKeys(S.keys ? 'starting' : 'off'); askKeys(); applyKeyboard(); };
+function updateKeys() { showKeys(keysShown() ? 'starting' : 'off'); askKeys(); pushVr(); applyKeyboard(); }
+$('keyToggle').onclick = () => { S.keys = !keysShown(); keysAway = false; save(); updateKeys(); };
 $('keyOnHere').onclick = $('mouseOnHere').onclick = () => $('keyToggle').click();
 showKeys(S.keys ? 'starting' : 'off');
 
@@ -469,7 +480,22 @@ let camRun = 0; // goes up on every start and stop, so an older start can tell i
 function showCamera(state) {
   $('camToggle').setAttribute('aria-pressed', String(state !== 'Off'));
   $('camState').textContent = state;
-  document.querySelector('.cam').hidden = state === 'Off';
+  showCamBox();
+}
+// The box next to the avatar: the camera picture, and the button to calibrate, which VR uses too.
+let calibrating = false;
+const calibratesVr = () => S.vr && (vrLive || $('camState').textContent === 'Off');
+function showCamBox() {
+  const cam = $('camState').textContent !== 'Off';
+  const box = document.querySelector('.cam');
+  box.hidden = !cam && !S.vr;
+  box.classList.toggle('small', !cam);
+  box.querySelector('.picture').hidden = $('peek').hidden = !cam;
+  $('resetCal').hidden = calibratesVr();
+  $('calibrate').textContent = calibratesVr() ? 'Calibrate VR' : 'Calibrate';
+  $('calibrate').title = calibratesVr() ? 'Stand up straight and look at where the viewers should be' : 'Look straight at the camera with your arms down';
+  $('calibrate').disabled = calibrating;
+  $('vrCalibrate').disabled = calibrating || !S.vr;
 }
 const video = $('video');
 
@@ -635,7 +661,7 @@ async function tick() {
   const now = performance.now();
   if (!vrLive && now - lastSent > 30) {
     lastSent = now;
-    link.send({ type: 'pose', pose: pose && { body: pose.body, head: pose.head, arms: pose.arms, crossed: pose.crossed, legs: pose.legs } });
+    link.send({ type: 'pose', pose: pose && { body: pose.body, head: pose.head, arms: pose.arms, legs: pose.legs } });
   }
   drawSkeleton(r);
   frames++;
@@ -709,6 +735,11 @@ function showVr(state, message = '') {
   const before = vrState;
   vrState = S.vr ? state : 'off';
   if (vrState !== 'on') setVrLive(false);
+  if (['off', 'waiting', 'none'].includes(vrState)) { // VR ended, or didn't start yet
+    const back = keysAway;
+    vrMet = keysAway = false;
+    if (back) updateKeys();
+  }
   if (before === 'on' && vrState !== 'on') vr.forget();
   showVrState();
   $('vrMsg').classList.toggle('bad', vrState === 'error');
@@ -720,18 +751,19 @@ function showVrState() {
   $('vrState').textContent = vrState === 'on' ? (vrLive ? 'On' : 'Headset is off') : VR_STATES[vrState] || 'Off';
   $('vrSeen').textContent = vrState !== 'on' ? 'VR is off. Turn it on under the avatar.' : vrLive ? `${vr.seen()}.` : 'Put your headset on.';
   if (S.vr && vrState !== 'on') $('vrSeen').textContent = VR_NOTES[vrState] || VR_STATES[vrState] || '';
-  $('vrCalibrate').disabled = !vrLive;
+  showCamBox();
 }
 function setVrLive(on) {
   if (on === vrLive) return;
   vrLive = on;
   if (!on) { stage.setPose(null); link.send({ type: 'pose', pose: null }); } // the camera goes on from here if it's on
+  if (on && !vrMet) {
+    vrMet = true;
+    if (S.keys) { keysAway = true; updateKeys(); }
+  }
   showVrState();
-  askKeys();
-  showKeys(S.keys ? 'starting' : 'off');
-  applyKeyboard();
 }
-function pushVr() { Object.assign(vr.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, arms: S.trackArms, follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, turn: S.vrTurn }); }
+function pushVr() { Object.assign(vr.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, arms: S.trackArms && !keysShown(), follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, turn: S.vrTurn }); }
 function moveVr(devices) {
   if (!S.vr) return;
   const now = performance.now();
@@ -748,31 +780,36 @@ function moveVr(devices) {
 setInterval(() => { if (vrLive && performance.now() - vrAt > 1500) setVrLive(false); if (S.vr) showVrState(); }, 1000);
 $('vrToggle').onclick = () => { S.vr = !S.vr; save(); pushVr(); showVr(S.vr ? 'starting' : 'off'); askVr(); };
 bindCheck('vrTurn', pushVr);
-bindCheck('vrHideKeys', () => { askKeys(); showKeys(S.keys ? 'starting' : 'off'); applyKeyboard(); });
-$('vrCalibrate').onclick = async () => {
+async function calibrateVr() {
   const box = $('count');
-  $('vrCalibrate').disabled = true;
+  calibrating = true;
+  showCamBox();
   box.hidden = false;
   for (const n of [5, 4, 3, 2, 1]) { box.textContent = `Stand up straight and look ahead, arms down… ${n}`; await new Promise((r) => setTimeout(r, 1000)); }
   box.textContent = vrLive && vr.calibrate() ? 'Done!' : "Can't find your headset. Put it on and try again.";
   await new Promise((r) => setTimeout(r, 1500));
   box.hidden = true;
-  showVrState();
-};
+  calibrating = false;
+  showCamBox();
+}
+$('vrCalibrate').onclick = calibrateVr;
 pushVr();
 showVr(S.vr ? 'starting' : 'off');
 
 // Counts down first, so there is time to sit back and look at the camera.
 $('calibrate').onclick = async () => {
+  if (calibratesVr()) return calibrateVr();
   const run = camRun;
   const box = $('count');
   const say = async (text, ms) => { box.textContent = text; await new Promise((r) => setTimeout(r, ms)); };
-  $('calibrate').disabled = true;
+  calibrating = true;
+  showCamBox();
   box.hidden = false;
   for (const n of [3, 2, 1]) if (run === camRun) await say(`Look at the camera, arms down… ${n}`, 1000);
   if (run === camRun) await say(running && tracker.calibrate() ? 'Done!' : "Can't see you. Step into view and try again.", 1500);
   box.hidden = true;
-  $('calibrate').disabled = false;
+  calibrating = false;
+  showCamBox();
 };
 $('resetCal').onclick = () => { if (tracker) tracker.resetCalibration(); };
 // ---------- Voice: swap the face while speaking ----------
@@ -1023,6 +1060,28 @@ async function loadFaces() {
     mark();
   } catch (e) { grid.textContent = e.message; }
 }
+
+// ---------- Friend ----------
+friends = createFriends({
+  S,
+  tell,
+  getConfig: () => ({ userId: S.userId, name: S.userName || '', smoothing: viewOf().smoothing, talkFace: S.talkFace, expressions: expressionsOf(), keyboard: { ...keyboardOf(), mouseNumbers: false }, glitchWild: S.glitchWild }),
+  getView: viewOf,
+  onPlace: () => { if (friends) stage.setView(friends.myView(viewOf())); },
+});
+const syncFriend = () => { $('friendOwn').hidden = S.friendTogether; friends.place(); };
+bindValue('friendSide', syncFriend);
+bindRange('friendGap', pct, syncFriend);
+bindRange('friendSize', pct, syncFriend);
+bindRange('friendLift', (v) => v.toFixed(1), syncFriend);
+bindCheck('friendTogether', syncFriend);
+$('friendUrl').value = `${obsUrl}?who=friend`;
+$('friendUrlCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('friendUrl').value); } catch { $('friendUrl').select(); document.execCommand('copy'); }
+  $('friendUrlCopy').textContent = 'Copied';
+  setTimeout(() => { $('friendUrlCopy').textContent = 'Copy'; }, 1500);
+};
+syncFriend();
 
 // ---------- Start ----------
 stage.setTalkFace(S.talkFace);

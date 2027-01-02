@@ -38,6 +38,7 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 - **Glitch:** make the avatar bug out with a shortcut, just for fun.
 - **Keyboard:** click **Keyboard** under the avatar to make it type and use a mouse along with you.
 - **View:** show the full body or only the upper body, and set the zoom.
+- **Friend:** put a friend's avatar next to yours.
 - **Record:** click **Record** under the avatar to make a video of it with no background.
 
 ### Running and updating
@@ -82,13 +83,27 @@ VorTuber can follow a VR headset, controllers and body trackers through [SteamVR
 
 1. Start SteamVR and click **VR** under the avatar.
 2. Put your headset on. The avatar follows you as soon as you wear it, also while you play.
-3. In **Movement**, click **Calibrate VR**. Stand up straight with your arms down and look at where the viewers should be until it says **Done!**
+3. Click **Calibrate VR** in the top right corner, or in **Movement**. It counts down from 5, so you can put the headset on. Stand up straight with your arms down and look at where the viewers should be until it says **Done!** You don't need a webcam for this.
 
 A headset and two controllers move the head, body and arms. For full body, add trackers, such as Vive, Tundra or SlimeVR ones, on your hips and feet. Chest, elbow and knee trackers work too. Give each tracker its role in SteamVR, under **Manage Trackers**. VorTuber guesses the ones without a role from where they are when you calibrate.
 
 - While you wear the headset, it takes over from the camera. Take it off and the camera goes on, if it's on.
-- The keyboard and mouse hide in VR, because you hold controllers. Turn off **Hide the keyboard and mouse in VR** in **Movement** to keep them.
+- Starting VR turns **Keyboard** off once, so the arms follow your hands. Click **Keyboard** to turn it back on: the arms then type and use the mouse, while the head, body and legs still follow you. When VR ends, the keyboard comes back if it was on.
 - The avatar keeps facing the viewers when you turn. With **Turn all the way around with me** it shows its back when you do.
+
+## Friend
+
+Show a friend's avatar next to yours, moving and talking live. You both need VorTuber. It doesn't send your voices, so talk in a call, for example on Discord.
+
+1. In **Friend**, click **Invite a friend** and send the code to your friend.
+2. Your friend pastes it under **Got a code from your friend?**, clicks **Use it** and sends you the reply code.
+3. Paste the reply in the same place and click **Use it**. You both see both avatars now, also in OBS.
+
+Under **Place** you can change the side, distance, size and height. To move your friend around in OBS, turn off **Show both in the same OBS source** and add the link that shows up there as another Browser source.
+
+Codes work once. If one of you closes VorTuber or the connection is lost, make a new invite. Recordings only show your own avatar.
+
+Your PCs connect directly to each other, so your friend can see your IP address, and the codes have it in them too. Only do this with people you trust, and don't show the codes on stream.
 
 ## Recording
 
@@ -111,6 +126,7 @@ You can add these to the end of the link:
 - `?user=123` always shows that player
 - `?framing=upper` or `?framing=full`
 - `?zoom=1.3`
+- `?who=me` or `?who=friend` shows only you or only your friend
 
 Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 
@@ -123,6 +139,7 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 - **Face changes when you're quiet:** raise the mic trigger in **Voice**.
 - **Avatar leans when you sit normally:** click **Calibrate** again, or lower **Lean, turn and bounce** in **Movement**.
 - **Low fps:** the camera box says what is slow. For a slow PC, leave **Tracking quality** on **Automatic** or pick **Fast**. For a slow webcam, add light.
+- **Can't connect to a friend:** make new codes and try again. Some networks, such as at a school, block direct connections. Then it doesn't work there.
 
 ## Privacy
 
@@ -130,6 +147,7 @@ Your camera and mic are only used on your PC. OBS gets the movement, never the p
 Recordings are only saved on your PC. They show the avatar, never your camera, and have your voice only while **Record my voice** is on.
 The camera box only shows lines, unless you hold **Hold to show me**.
 The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC and are never saved.
+A friend you connect to gets your avatar, its settings and how it moves, never your camera or your voice. They see that you type, but every key is swapped for a random one before it's sent. To make a code, VorTuber asks a server of Google and one of Cloudflare for your PC's public address.
 Your headset, controllers and trackers are only read while **VR** is on.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.

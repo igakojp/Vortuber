@@ -60,7 +60,6 @@ export function createGlitch(seed) {
       head: { yaw: pose.head.yaw * wild + wobble(3, 0.2), pitch: pose.head.pitch * wild + wobble(4, 0.12), roll: pose.head.roll * wild },
       arms: pose.arms.map(({ to, reach, d, s }) => ({ on: !holdsOn, seen: !holdsOn, rel: [to[0] * reach, to[1] * reach, Math.abs(to[2]) * reach * 0.6], d, s })),
       legs: pose.legs.map((d) => ({ on: true, up: 0, d })),
-      crossed: false,
     };
   };
 }

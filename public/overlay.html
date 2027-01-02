@@ -6,19 +6,22 @@
 <title>VorTuber overlay</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
-  canvas { display: block; width: 100vw; height: 100vh; }
+  canvas { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; }
+  #friendStage { visibility: hidden; }
   #msg { position: fixed; left: 12px; bottom: 12px; font: 600 14px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 3px #000; }
 </style>
 </head>
 <body>
+<canvas id="friendStage"></canvas>
 <canvas id="stage"></canvas>
 <div id="msg"></div>
 <script type="module">
   // OBS Browser Source page: just the avatar on a transparent background.
   // It gets the avatar choice and live movement from the VorTuber control page (through the local server).
-  // Optional URL settings: ?user=123  &framing=upper|full  &zoom=1.2
+  // Optional URL settings: ?user=123  &framing=upper|full  &zoom=1.2  &who=me|friend
   import { createStage } from './js/avatar.js';
   import { createLink } from './js/link.js';
+  import { createFriendStage, placesOf } from './js/friend-stage.js';
 
   const params = new URLSearchParams(location.search);
   const fixedUser = params.get('user');
@@ -28,6 +31,30 @@
   if (params.get('framing')) fixedView.framing = params.get('framing');
   if (params.get('zoom')) fixedView.zoom = Number(params.get('zoom')) || 1;
   stage.setView(fixedView);
+
+  // ---- The friend's avatar, next to yours or alone ----
+  const who = params.get('who');
+  const friend = createFriendStage(document.getElementById('friendStage'), { transparent: true });
+  let view = { framing: 'full', zoom: 1, lift: 0 }, friendNow = { on: false }, friendTimer = 0;
+  if (who === 'friend') { stage.setRunning(false); document.getElementById('stage').style.visibility = 'hidden'; }
+  function place() {
+    const together = friendNow.on && friendNow.together && !who;
+    const { mine, friend: theirs } = placesOf({ ...view, ...fixedView }, friendNow.place || { side: 1, gap: 0, size: 1, lift: 0 }, together);
+    stage.setView(mine);
+    friend.setView(who === 'friend' ? { ...view, ...fixedView, shift: 0 } : theirs);
+    friend.show(who === 'friend' ? friendNow.on : together);
+  }
+  function showFriend(m) {
+    friendNow = m;
+    clearTimeout(friendTimer);
+    if (m.on) friendTimer = setTimeout(showFriend, 8000, { on: false }); // the app is gone
+    place();
+    if (!m.on || !m.config) return;
+    friend.handle(m.config);
+    friend.handle({ type: 'expression', id: m.expression });
+    friend.handle({ type: 'glitch', seed: null, ...m.glitch });
+  }
+
 
   let currentUser = null;
   async function showUser(id) {
@@ -53,6 +80,8 @@
   const showGlitch = () => stage.setGlitch(glitchAt, glitchWild);
   const link = createLink((m) => {
     if (m.type === 'pose') stage.setPose(m.pose);
+    else if (m.type === 'friend') friend.handle(m.m);
+    else if (m.type === 'friendstate') showFriend(m);
     else if (m.type === 'version') checkVersion(m.id);
     else if (m.type === 'talk') {
       stage.setTalking(m.on);
@@ -65,11 +94,13 @@
     else if (m.type === 'key') stage.pressKey(m.code, m.down);
     else if (m.type === 'mouse' || m.type === 'click' || m.type === 'wheel') stage.useMouse(m);
     else if (m.type === 'config') {
-      stage.setView({ ...m.view, ...fixedView });
+      view = m.view;
+      place();
       stage.setTalkFace(m.talkFace ?? null);
       stage.setExpressions(m.expressions || []);
       stage.setKeyboard(m.keyboard);
       stage.setSharp(m.sharp || 0);
+      friend.setSharp(m.sharp || 0);
       glitchWild = m.glitchWild ?? 1;
       showGlitch();
       tellSize();

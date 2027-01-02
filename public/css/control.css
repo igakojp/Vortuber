@@ -21,12 +21,16 @@ input[type=text], input[type=search], input[type=number], select { width: 100%; 
 .rail svg { width: 24px; height: 24px; }
 .rail button:hover { color: var(--text); background: var(--panel); }
 .rail button[aria-selected=true] { color: var(--accent); background: var(--panel); }
+@media (max-height: 590px) { .rail { padding-block: 4px; gap: 0; } .rail button { padding: 4px 0; gap: 1px; } .rail svg { width: 20px; height: 20px; } }
 
 /* ---- Settings ---- */
 .panel { overflow-y: auto; scrollbar-gutter: stable; background: var(--panel); }
 section { padding: 16px 12px 32px 18px; }
 h2 { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin: 0 0 8px; font-size: 20px; font-weight: 600; }
 h3 { margin: 24px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 15px; font-weight: 600; }
+h3 .reset { float: right; margin-top: -6px; }
+#friendInvite { margin-top: 8px; }
+.cancel { margin-top: 10px; }
 h3 output { float: right; font-weight: 400; color: var(--muted); }
 .reset { font-size: 13px; font-weight: 400; min-height: 32px; padding: 4px 12px; }
 .field { display: block; margin: 14px 0 6px; font-size: 14px; }
@@ -111,6 +115,7 @@ dialog .faces { grid-template-columns: repeat(5, 1fr); margin-top: 12px; }
 
 /* ---- Preview ---- */
 .view { position: relative; min-width: 0; min-height: 0; background: repeating-conic-gradient(#28292b 0 25%, #222325 0 50%) 0 0 / 28px 28px; }
+#friendStage { visibility: hidden; position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
 #stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: ns-resize; touch-action: none; object-fit: contain; }
 header { position: absolute; left: 18px; top: 14px; display: flex; align-items: baseline; gap: 10px; pointer-events: none; }
 h1 { font-size: 17px; font-weight: 600; margin: 0; }
@@ -142,6 +147,7 @@ h1 { font-size: 17px; font-weight: 600; margin: 0; }
 .picture { position: relative; aspect-ratio: 16 / 9; background: #000; }
 .picture video, .picture canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cam.mirrored video { transform: scaleX(-1); }
+.cam.small { width: auto; }
 /* Hidden unless the button is held. (display: none could pause the frames the tracker needs.) */
 .picture video { opacity: 0; }
 .cam.showing video { opacity: 1; }

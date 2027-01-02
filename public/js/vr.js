@@ -219,7 +219,6 @@ export function createVr() {
       hands[i] = { pose, t };
       return pose;
     });
-    const crossed = arms[0].on && arms[1].on && arms[1].rel[0] - arms[0].rel[0] < -0.25;
 
     // ---- Legs: from the hips to the feet, or else to the knees. up: how much shorter the leg looks ----
     const legs = own.map((o) => {
@@ -239,7 +238,7 @@ export function createVr() {
     });
 
     for (const key in body) body[key] = r3(body[key]);
-    return { body, head: headPose, arms, crossed, legs, turn: settings.turn ? r3(turns * m) : 0 };
+    return { body, head: headPose, arms, legs, turn: settings.turn ? r3(turns * m) : 0 };
   }
 
   // The elbow isn't tracked, but the lengths of both halves of the arm are known. It points down, outward and a little back.

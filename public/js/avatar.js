@@ -169,7 +169,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   const spills = [0, 1, 2].map(() => { const light = new THREE.PointLight(0xffffff, 0, 5, 1.6); scene.add(light); return light; });
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 200);
-  const view = { framing: 'full', zoom: 1, lift: 0, smoothing: 0.5 };
+  const view = { framing: 'full', zoom: 1, lift: 0, shift: 0, smoothing: 0.5 }; // shift: to the side, 1 is half the picture
 
   let avatar = null; // { group, bones, rest, armLen, sides }
   let loadGen = 0;
@@ -191,8 +191,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const normal = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(record ? 1 : Math.max(normal, Math.min(sharp / h, most)));
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    aspect = w / h;
     placeCamera();
   }
 
@@ -208,7 +207,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     resize();
   }
 
+  let aspect = 1;
   function placeCamera() {
+    camera.aspect = aspect;
     const upper = view.framing === 'upper';
     const centerY = (upper ? 4.1 : 3.3) + view.lift;
     const height = (upper ? 4.6 : 8.6) / view.zoom;
@@ -216,6 +217,11 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     const dist = Math.max(height / 2 / halfTan, (height * 0.62) / 2 / (halfTan * camera.aspect));
     camera.position.set(0, centerY, dist);
     camera.lookAt(0, centerY, 0);
+    // Moves the picture instead of the camera, so the avatar still faces the viewers.
+    // A recording only has you in it, so there you stay in the middle.
+    if (view.shift && !record) camera.setViewOffset(2000, 1000, -view.shift * 1000, 0, 2000, 1000); else if (camera.view) camera.clearViewOffset();
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
   }
 
   function setView(v) {
@@ -486,12 +492,12 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   }
 
   // Where both hands should go, in world space. An arm that is not tracked gives null.
-  function handGoals(arms, shoulders, crossed) {
-    const { armLen: L, armWidth, front, headTop, sides } = avatar;
+  function handGoals(arms, shoulders) {
+    const { armLen: L, front, headTop, sides } = avatar;
     if (sides.length < 2) return [null, null];
     const midX = (shoulders[0].x + shoulders[1].x) / 2;
     const half = (sides[1].x - sides[0].x) / 2;
-    const goals = shoulders.map((sh, i) => {
+    return shoulders.map((sh, i) => {
       const a = arms && arms[i];
       if (!a || !a.on) return null;
       const x = handX(a.rel[0], half, L);
@@ -502,25 +508,13 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       g.z = Math.max(g.z, lerp(g.z, sh.z + front, inside * below));
       return g;
     });
-    // Side by side, the two arms touch instead of sinking into each other. End to end, they may meet.
-    if (goals[0] && goals[1]) {
-      // Push mostly sideways, and keep each hand on its side until the arms are clearly crossed. Otherwise
-      // the smallest wobble would throw touching hands from one side to the other.
-      const apart = goals[1].clone().sub(goals[0]);
-      const order = crossed ? -1 : 1;
-      const between = apart.clone();
-      apart.set(order * Math.max(apart.x * order, 0.5 * armWidth), apart.y * 0.5, apart.z * 0.5).normalize();
-      const facing = Math.min(1, Math.abs(V(arms[0].d).sub(V(arms[1].d)).dot(apart)) / 2);
-      const push = (armWidth * (1 - facing) - between.dot(apart)) / 2;
-      if (push > 0) { goals[0].addScaledVector(apart, -push); goals[1].addScaledVector(apart, push); }
-    }
-    return goals;
   }
 
   function setPose(p) { tracked = p; }
 
   // at: when it started, or null when it is off. wild: how far it goes, 1 is normal.
-  function setGlitch(at, wild = 1) { glitch = at == null ? null : { at, wild, poseAt: glitch?.at === at ? glitch.poseAt : createGlitch(at) }; }
+  // seed: which glitch it is. Without one, the start decides.
+  function setGlitch(at, wild = 1, seed = at) { glitch = at == null ? null : { at, wild, seed, poseAt: glitch?.seed === seed ? glitch.poseAt : createGlitch(seed) }; }
   function glitched() {
     if (!glitch) return null;
     const half = camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
@@ -871,7 +865,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     avatar.group.updateMatrixWorld(true);
 
     const shoulders = avatar.sides.map((side) => (bones.torso ? side.shoulderLocal.clone().applyMatrix4(bones.torso.matrixWorld) : side.shoulder.clone()));
-    const goals = handGoals(t && t.arms && t.arms.map((a, i) => (neverTracked(i) ? null : a)), shoulders, t && t.crossed);
+    const goals = handGoals(t && t.arms && t.arms.map((a, i) => (neverTracked(i) ? null : a)), shoulders);
     const typing = typeKeys(shoulders, dt, now);
     avatar.sides.forEach((side, i) => {
       const a = live.arms[i];
@@ -908,8 +902,11 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   }
 
   let last = performance.now();
+  let running = true;
+  function setRunning(on) { running = on; }
   function loop(now) {
     requestAnimationFrame(loop);
+    if (!running) { last = now; return; }
     if (maxFps && now - last < 1000 / maxFps - 4) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
@@ -921,5 +918,5 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   resize();
   requestAnimationFrame(loop);
 
-  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setGlitch, setKeyboard, pressKey, useMouse, resize, setSharp, capture, get loaded() { return !!avatar; } };
+  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setGlitch, setKeyboard, pressKey, useMouse, setRunning, resize, setSharp, capture, get loaded() { return !!avatar; } };
 }
