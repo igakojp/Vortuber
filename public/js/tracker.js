@@ -6,6 +6,7 @@
 // Directions are in screen axes: x right, y up, z toward the camera.
 // Arm positions: x in shoulder widths from the middle of the chest, y and z in arm lengths from the shoulder.
 import { createArmSide } from './armside.js';
+import { createPredictor } from './predict.js';
 const MODEL = '/mp/models';
 const POSE_MODELS = {
   lite: `${MODEL}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
@@ -136,7 +137,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
     changing = false;
   }
 
-  const settings = { mirror: true, reach: 1.0, follow: 0.6, body: 1, legs: true, twist: false, depth: 1.0, smoothing: 0.5, arms: true, face: !!faceLm };
+  const settings = { mirror: true, reach: 1.0, follow: 0.6, body: 1, legs: true, twist: false, crouch: false, depth: 1.0, smoothing: 0.5, arms: true, face: !!faceLm };
   const calib = loadCalib();
   const filters = new Map();
   const armState = [0, 1].map(() => ({ on: false, seen: 0, last: null, side: createArmSide(), hw: null, pw: null, noise: 0, hold: false, leftAt: 0, pin: 0, handAt: -1e9, raw: null, rawT: 0, d: [0, 1, 0], elbow: 1, roll: 0, gap: null, hidden: false, awayAt: 0, out: false, aside: false }));
@@ -154,6 +155,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
   let handNews = null;
   let faceNews = null;
   let handFor = [null, null]; // the hand on each arm: [screen-left, screen-right]
+  const predictor = createPredictor();
   const wristsAt = new Map(); // body points of recent pictures, to compare a hand with the same picture
   // Your normal posture (size, height, distance, lean). Leaning and bouncing are measured from it.
   let base = null;
@@ -162,6 +164,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
   let lastResult = null;
   let lastT = -1;
   let lastSeen = 0;
+  let crouched = 0; // how far down you are: 0 is standing, 1 would be no legs left
 
   function filt(key, val, t, beta = 6) {
     let f = filters.get(key);
@@ -174,12 +177,18 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
 
   // Follow the normal posture: quickly for the first seconds, then very slowly, so shifting in your chair sorts itself out.
   function updateBase(now, t) {
-    if (!base || (!base.fixed && t - baseT > 3000)) { base = { ...now, fixed: false }; baseStart = t; }
+    if (!base || (!base.fixed && t - baseT > (settings.crouch ? 30000 : 3000))) { base = { ...now, fixed: false }; baseStart = t; }
     const tau = !base.fixed && t - baseStart < 2500 ? 0.5 : 60;
     const k = 1 - Math.exp(-Math.min(0.2, (t - baseT) / 1000) / tau);
     for (const key of ['sw', 'y', 'fz', 'pitch']) {
       if (now[key] == null) continue;
-      base[key] = base[key] == null ? now[key] : base[key] + (now[key] - base[key]) * k;
+      let step = k;
+      if (key === 'y' && settings.crouch && base.y != null && t - baseStart > 2500) {
+        // Crouching isn't a new posture, however long it takes. Being higher means that you were down when it started.
+        const up = (now.y - base.y) / base.sw;
+        if (up < -0.25) step = 0; else if (up > 0.25 && !base.fixed) step = 1 - Math.exp(-Math.min(0.2, (t - baseT) / 1000));
+      }
+      base[key] = base[key] == null ? now[key] : base[key] + (now[key] - base[key]) * step;
     }
     baseT = t;
     return base;
@@ -235,16 +244,20 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
     const img = pr.result && pr.result.img[0];
     const world = pr.result && pr.result.world[0];
     if (!img || !world) {
-      if (lastResult && now - lastSeen < 500) return lastResult; // lost for a moment: hold still
+      // Lost for a moment: hold still. Ducking under the picture takes longer.
+      if (lastResult && now - lastSeen < (settings.crouch && crouched > 0.2 ? 10000 : 500)) return lastResult;
       lastResult = null;
+      crouched = 0;
       return null;
     }
     lastSeen = now;
     fixMixup(img, world, now);
+    predictor.clean(img, world, now, aspect, handNews && now - handNews.t < 120 ? handNews.img.map((h) => [h[0].x, h[0].y]) : []);
     wristsAt.set(id, img);
     wristsAt.delete(id - 30);
     const faceData = faceNews && settings.face && now - faceNews.t < 400 ? faceNews.face : null;
-    const result = solve(img, world, faceData, aspect, now);
+    const [imgNext, worldNext] = predictor.ahead(img, world, settings.late ?? Math.min(45, lane.ms), aspect); // where you are by now
+    const result = solve(imgNext, worldNext, faceData, aspect, now);
     lastResult = { pose: result, landmarks: result.drawn, hands: result.drawnHands, face: faceData && faceData.img };
     return lastResult;
   }
@@ -339,6 +352,10 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       yaw: clamp((turn - neutral.yaw) * 0.8 * amount, -0.9, 0.9),
       pitch: clamp(filt('lean', lean, t, 2) * amount, -0.35, 0.7),
     };
+    // Crouching: the shoulders go down further than a nod or a bow brings them. In shoulder widths, and legs are about 2.4.
+    const low = settings.crouch ? (b0.y - mid[1]) / scaleImg - 1.4 * (1 - Math.cos(clamp(lean, 0, 1))) : 0;
+    crouched = clamp(low * 0.45, 0, 0.8);
+    if (settings.crouch) body.y = crouched ? -crouched : Math.max(0, body.y);
 
     // ---- Head ----
     let headAbs = null;
@@ -434,10 +451,11 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
     const close = vis(L.wrist) > 0.3 && vis(R.wrist) > 0.3 ? clamp((1.1 - wristGap) / 0.4, 0, 1) : 0;
 
     // ---- A hand lost in front of the face hasn't gone anywhere: hold it still until it is seen again ----
-    const trust = (st) => clamp((0.1 - st.noise) / 0.06, 0, 1); // how far to believe the body model's wrist
+    // How far to believe the body model's wrist. Away from the face it's all there is once the hand is out of sight.
+    const trust = (st) => Math.max(clamp((0.1 - st.noise) / 0.06, 0, 1), st.overFace ? 0 : clamp((t - st.handAt - 50) / 100, 0, 1));
     armState.forEach((st, i) => {
       const s = sides[i];
-      const overFace = st.raw && Math.hypot(st.raw[0] - nosePic[0], st.raw[1] - nosePic[1]) < 1.3 * scaleImg;
+      const overFace = st.overFace = !!st.raw && Math.hypot(st.raw[0] - nosePic[0], st.raw[1] - nosePic[1]) < 1.3 * scaleImg;
       st.hold = !handFor[i] && st.on && !!st.hw && !!overFace && t - st.handAt < 2500 && (vis(s.wrist) < 0.6 || trust(st) < 0.5);
       if (!st.hold) { st.leftAt = 0; return; }
       const guess = toPic(img[s.wrist]);
@@ -525,7 +543,12 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
         const sure = trust(st);
         let raw = pw;
         if (st.hold) raw = st.raw;
-        else if (st.hw) raw = [0, 1, 2].map((j) => pw[j] + (st.hw[j] + (pw[j] - st.pw[j]) * sure - pw[j]) * (wristOk ? st.pin : 1));
+        else if (st.hw) {
+          // The models never agree exactly. When they were far apart, one was wrong, and that says nothing about now.
+          const apart = Math.hypot(st.hw[0] - st.pw[0], st.hw[1] - st.pw[1]) / scaleImg;
+          const old = (1 - Math.exp(-(t - st.handAt) / 60)) * clamp((apart - 0.2) / 0.2, 0, 1) * sure;
+          raw = [0, 1, 2].map((j) => pw[j] + (st.hw[j] + (pw[j] - st.pw[j]) * sure - pw[j]) * (wristOk ? st.pin : 1) * (1 - old));
+        }
         if (st.out) {
           const sho = i === 0 ? shL : shR;
           const upper = norm([(e[0] - sho[0]) / scaleImg, (e[1] - sho[1]) / scaleImg, clamp((we[2] - wsh[2]) / swWorld, -0.5, 0.5)]);
@@ -533,10 +556,8 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
           wz = we[2] + upper[2] * 0.7 * swWorld;
           st.pin = 0;
         }
-        // No hand jumps this far this fast: wait and see if it really is there.
-        const dt = t - st.rawT;
-        if (st.raw && dt < 300 && Math.hypot(raw[0] - st.raw[0], raw[1] - st.raw[1]) / scaleImg > 0.15 + 0.012 * dt) raw = st.raw;
-        else { st.raw = raw; st.rawT = t; }
+        st.raw = raw;
+        st.rawT = t;
         if (h) {
           // The outline may be a picture or two old; draw it where the wrist is now.
           const hw = toPic(h.img[0]);
@@ -641,8 +662,10 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       const need = legOn[i] ? 0.4 : 0.6;
       const seen = (j) => vis(j) > need && img[j].y < 1;
       legOn[i] = settings.legs && seen(s.hip) && seen(s.knee);
-      if (!legOn[i]) return { on: false };
-      return { on: true, d: norm(sub(W(seen(s.ankle) ? s.ankle : s.knee), W(s.hip))).map(r3) };
+      // Legs don't bend, so crouching pulls them up into the body, and the feet stay on the ground.
+      if (!legOn[i]) return crouched ? { on: true, d: norm([(i ? 1 : -1) * 0.3 * crouched, -1, 0]).map(r3), up: r3(crouched) } : { on: false };
+      const d = norm(sub(W(seen(s.ankle) ? s.ankle : s.knee), W(s.hip))).map(r3);
+      return crouched ? { on: true, d, up: r3(crouched) } : { on: true, d };
     });
 
     return {

@@ -14,7 +14,7 @@ const $ = (id) => document.getElementById(id);
 const STORE = 'vortuber:settings';
 const defaults = {
   userId: 1, cameraId: '', mirror: true, model: 'auto', trackArms: true,
-  reach: 1, depth: 1, follow: 0.6, bodyMove: 1, legs: true, smoothing: 0.4, twist: false,
+  reach: 1, depth: 1, follow: 0.6, bodyMove: 1, legs: true, crouch: false, smoothing: 0.4, twist: false,
   framing: 'full', zoom: 1, lift: 0, across: 0,
   sitting: false, sitKeys: null, chair: 'gaming', chairColor: '#7c4dd6',
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
@@ -261,7 +261,7 @@ bindRange('lift', (v) => v.toFixed(1), applyView);
 bindRange('across', (v) => v.toFixed(1), applyView);
 
 const pushMovement = () => { pushTracker(); syncMirror(); };
-for (const id of ['mirror', 'twist', 'legs']) bindCheck(id, pushMovement);
+for (const id of ['mirror', 'twist', 'legs', 'crouch']) bindCheck(id, pushMovement);
 bindChoice('framing', applyView);
 bindCheck('autoStart', () => {});
 const restartCamera = () => { if (stream) startCamera(); };
@@ -286,7 +286,7 @@ function askKeys() {
   if (S.sitKeys) shortcuts.push({ id: 'sit', mods: S.sitKeys.mods, code: S.sitKeys.code });
   link.send({ type: 'keys', on: keysShown(), hide: S.keyHide, mouse: S.keyMouse, shortcuts, pause: recording });
 }
-function applyKeyboard() { syncEffect(); syncThemes(); syncMouse(); stage.setKeyboard(keyboardOf()); sendConfig(); }
+function applyKeyboard() { pushTracker(); syncEffect(); syncThemes(); syncMouse(); stage.setKeyboard(keyboardOf()); sendConfig(); }
 function showKeys(state, message = '') {
   const real = keysShown() ? state : 'off';
   $('keyToggle').setAttribute('aria-pressed', String(keysShown()));
@@ -674,7 +674,7 @@ async function startCamera() {
 function pushTracker() {
   pushVr();
   if (!tracker) return;
-  Object.assign(tracker.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, arms: S.trackArms, follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, smoothing: S.smoothing });
+  Object.assign(tracker.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, arms: S.trackArms, follow: S.follow, body: S.bodyMove, legs: S.legs, crouch: S.crouch && !keysShown() && !S.sitting, twist: S.twist, smoothing: S.smoothing });
 }
 
 // Track the newest webcam picture as soon as the last one is done, instead of waiting for the next.
@@ -1099,6 +1099,7 @@ const sit = {
 };
 function showSit() {
   stage.setSeat({ on: S.sitting, ...chairOf() });
+  pushTracker(); // no crouching on a chair
   $('sitOn').checked = S.sitting;
   $('chairColorRow').hidden = S.chair === 'none';
 }

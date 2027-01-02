@@ -110,7 +110,7 @@ export function createFriendStages(before, how, onProblem = () => {}) {
         if (!s) { s = free.pop() || make(); s.who = id; used.set(id, s); s.stage.setSharp(sharp); }
         s.stage.setView(view);
         s.stage.show(true);
-        if (how.maxFps) s.stage.setMaxFps(views.length < 3 ? 60 : how.maxFps);
+        s.stage.setMaxFps(how.maxFps ? (views.length < 3 ? 60 : how.maxFps) : views.length > 5 ? 30 : 0);
       }
     },
     handle(id, m) { used.get(id)?.stage.handle(m); },
@@ -129,7 +129,7 @@ export function placesOf(view, { side, gap, size, lift, me: place = 0 }, friends
   const me = side === 'same' ? Math.min(place, friends) : side === 'right' ? 0 : side === 'left' ? friends : Math.floor(friends / 2);
   const step = gap * Math.min(1, 2 / all);
   const at = (i) => (i - friends / 2) * step * view.zoom;
-  const zoom = view.zoom * (SIZES[all] || 0.5);
+  const zoom = view.zoom * (SIZES[all] || 3.12 / all);
   return {
     mine: { ...view, zoom, shift: at(me), group: friends > 0 },
     friends: Array.from({ length: friends }, (_, i) => ({ ...view, zoom: zoom * size, lift: view.lift / size + lift, across: (view.across || 0) / size, shift: at(i < me ? i : i + 1), group: true })),

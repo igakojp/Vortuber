@@ -1,5 +1,5 @@
 // The Friends tab: groups of players whose avatars stand next to yours. Sends how yours moves, and shows theirs here and in OBS.
-import { joinGroup, MOST } from './friend-link.js';
+import { joinGroup, USUAL } from './friend-link.js';
 import { newCode, newPass, findCode } from './friend-meet.js';
 import { createFriendStages, placesOf } from './friend-stage.js';
 
@@ -19,7 +19,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   const stages = createFriendStages($('stage'), { transparent: true, maxFps: 30 }, (id, text) => { const p = people.get(id); if (p && p.problem !== text) { p.problem = text; render(); } });
   let group = null; // the one you're in
   let link = null, state = 'off';
-  let lock = { locked: false, owner: false }; // owner: you can lock it
+  let lock = { locked: false, owner: false, limit: 0 }; // owner: you can change these
   let configTimer = 0, sentConfig = '';
   // What is on here now, for people who come later.
   let myTalk = false, myExpression = null, myGlitch = null, mySit = false, myPose = null;
@@ -140,7 +140,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
     save();
     sessionStorage.setItem('group', g.code); // the page loads itself again after an update
     say('');
-    lock = { locked: false, owner: false };
+    lock = { locked: false, owner: false, limit: 0 };
     if (!g.pass) { g.pass = newPass(); save(); }
     const mineNow = link = joinGroup({
       code: g.code,
@@ -150,7 +150,7 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
       owner: g.mine === true,
       onState(next) {
         if (link && link !== mineNow) return;
-        if (next === 'full' || next === 'locked') { const name = g.name; leave(); say(next === 'full' ? `"${name}" is full. A group has room for ${MOST} people at the same time.` : `"${name}" is locked. Ask its owner to unlock it.`, true); return; }
+        if (next === 'full' || next === 'locked') { const name = g.name; leave(); say(next === 'full' ? `"${name}" is full. Try again when someone leaves, or ask its owner for a higher limit.` : `"${name}" is locked. Ask its owner to unlock it.`, true); return; }
         state = next;
         render();
       },
@@ -205,13 +205,15 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
       button(forgetting === g ? 'Sure?' : 'Remove', () => { if (forgetting === g) { S.groups = S.groups.filter((x) => x !== g); forgetting = null; save(); } else forgetting = g; render(); }, `Remove ${g.name}`))));
     if (!group) return;
     if (document.activeElement !== $('groupName')) $('groupName').value = group.name;
-    const more = MOST - 1 - people.size;
+    const most = lock.limit || USUAL, all = people.size + 1;
+    $('groupMost').hidden = !(lock.owner && lock.limit);
+    if (document.activeElement !== $('groupLimit')) $('groupLimit').value = most;
     $('groupLock').hidden = !lock.owner;
     $('groupLock').textContent = lock.locked ? 'Unlock' : 'Lock';
     $('groupLocked').hidden = !lock.locked;
     $('groupLocked').textContent = lock.owner ? 'Locked. Nobody new can join, and whoever leaves stays out until you unlock it.' : 'Locked by its owner. Nobody new can join, and if you leave, you stay out until it is unlocked.';
     $('groupState').classList.toggle('bad', state === 'offline' && !people.size);
-    $('groupState').textContent = state === 'joining' ? 'Joining…' : state === 'offline' && !people.size ? "Can't reach the server for groups. Check your internet. VorTuber keeps trying." : people.size ? (more ? '' : 'The group is full.') : 'Nobody else is here yet. Send the code to your friends, and leave this on.';
+    $('groupState').textContent = state === 'joining' ? 'Joining…' : state === 'offline' && !people.size ? "Can't reach the server for groups. Check your internet. VorTuber keeps trying." : people.size ? `${all} of ${most} people${all < most ? '' : '. The group is full.'}` : 'Nobody else is here yet. Send the code to your friends, and leave this on.';
     const you = line('person', S.userName || 'You', S.userName ? 'You' : '');
     $('people').replaceChildren(you, ...[...people].map(([id, p]) => line(`person${p.hidden ? ' off' : ''}`, nameOf(p), p.problem || (p.config ? '' : 'Connecting…'),
       button(p.hidden ? 'Show' : 'Hide', () => hide(id), `${p.hidden ? 'Show' : 'Hide'} ${nameOf(p)}`),
@@ -265,6 +267,8 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   $('joinCode').addEventListener('paste', () => setTimeout(() => { if (!$('groupWarning').open && findCode($('joinCode').value)) join(); })); // pasting is enough
   $('groupInvite').onclick = () => copy($('groupInvite'), group.code);
   $('groupLock').onclick = () => link?.setLock(!lock.locked);
+  $('groupLimit').append(...Array.from({ length: 11 }, (_, i) => new Option(`${i + 2} people`, i + 2)));
+  $('groupLimit').onchange = () => { link?.setLimit(Number($('groupLimit').value)); $('groupLimit').blur(); };
   $('groupLeave').onclick = () => { S.groupLast = ''; save(); leave(); };
   $('groupName').addEventListener('change', () => { const name = $('groupName').value.trim().slice(0, 40); if (!group) return; if (name) { group.name = name; group.nameAt = Math.max(Date.now(), group.nameAt + 1); save(); link.rename(name, group.nameAt); } $('groupName').value = group.name; });
   // A page in OBS that opens later gets everything within 2 seconds, and one that hears nothing any more hides the friends.

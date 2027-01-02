@@ -2,10 +2,12 @@
 
 ## 2 January 2027
 
+- New: Groups of up to 12 people, and the owner picks the limit
+- New: Your avatar can crouch when you do. Turn it on in Movement
 - New: VorTuber for Mac
 - New: VR on a Mac, through the browser of your headset
 - New: VR through SteamVR, with full body tracking
-- New: Groups of up to 6 friends, who show up next to your avatar
+- New: Groups of friends, who show up next to your avatar
 - New: The owner of a group can lock it, so nobody new can join
 - New: Record your avatar in up to 4K with a transparent background
 - New: Pick the resolution for OBS
@@ -15,6 +17,7 @@
 - New: The arm on the mouse can stay there while the other hand types
 - New: Move your avatar left and right
 - New: This list of updates
+- Better: The tracking predicts where you're going, so your arms jump around less when you move fast
 - Better: Changes to your Vortex avatar show up within a minute
 - Better: The app itself updates too, so you don't download it again
 - Fixed: Arms that spin or point the wrong way

@@ -47,6 +47,7 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 - **Voice:** pick the face your avatar shows while you talk. If it changes when you're quiet, raise the mic trigger.
 - **Faces:** add expressions you turn on with a shortcut.
 - **Sitting:** in **Movement**, let the avatar sit on a gaming chair or a stool, also with a shortcut.
+- **Crouching:** in **Movement**, turn on **Crouch when I crouch**. Stand like you normally do and click **Calibrate** first. It only works while **Keyboard** and **Sit down** are off.
 - **Glitch:** make the avatar bug out with a shortcut, just for fun.
 - **Keyboard:** click **Keyboard** under the avatar to make it type and use a mouse along with you.
 - **View:** show the full body or only the upper body, and set the zoom. You can also scroll on the avatar to zoom and drag it around.
@@ -128,7 +129,7 @@ Put your friends' avatars next to yours, moving and talking live. Everyone needs
 1. In **Friends**, type a name under **Make a group** and click **Make it**. Read the warning and accept it, and the group's code is copied right away.
 2. Send it to your friends. They paste it under **Join a group** and accept the warning, and that's it. You all see each other right away, also in OBS.
 
-The group stays in your list, and the same code keeps working. Next time everyone clicks **Join**, or turns on **Join again when VorTuber opens**. Up to 6 people can be in a group at the same time. More avatars take more power.
+The group stays in your list, and the same code keeps working. Next time everyone clicks **Join**, or turns on **Join again when VorTuber opens**. Up to 6 people can be in a group at the same time. Whoever made the group can pick another **Limit**, up to 12. Everyone needs the newest VorTuber for more than 6, and more avatars take more power.
 
 Under **Place** you can change where your friends stand, the distance, their size and height. **Hide** removes someone from your picture only. To move someone around in OBS, turn off **Show everyone in the same OBS source**, click **OBS link** next to their name and add it as another Browser source.
 
@@ -180,7 +181,7 @@ Your camera and mic are only used on your PC. OBS gets the movement, never the p
 Recordings are only saved on your PC. They show the avatar, never your camera, and have your voice only while **Record my voice** is on.
 The camera box only shows lines, unless you hold **Hold to show me**.
 The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the PC. They only go to VorTuber's own pages on this PC, and to your friends while you're in a group, and are never saved.
-Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. While **Keyboard** is on they also see which keys you press, unless **Hide which keys I press** is on: then every key is swapped for a random one before it's sent. While you're in a group, all of this goes through VorTuber's server, encrypted with the group's code so the server can't read it. Like any website it needs your IP address for that, but it doesn't save it or show it to the others. It only remembers which groups have an owner, if they are locked and who may come back then, as checksums.
+Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. While **Keyboard** is on they also see which keys you press, unless **Hide which keys I press** is on: then every key is swapped for a random one before it's sent. While you're in a group, all of this goes through VorTuber's server, encrypted with the group's code so the server can't read it. Like any website it needs your IP address for that, but it doesn't save it or show it to the others. It only remembers which groups have an owner, if they are locked, their limit and who may come back while they are locked. Groups and people are only in there as checksums.
 Your headset, controllers and trackers are only read while **VR** is on. On a Mac, VorTuber has a page for the headset on your Wi-Fi during that time, which only opens with the number in its address.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.

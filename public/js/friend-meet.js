@@ -21,12 +21,12 @@ const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).jo
 
 export const newPass = () => hex(crypto.getRandomValues(new Uint8Array(16)));
 
-const LOCKED = 4001; // what the server closes the connection with when the group is locked
+const LOCKED = 4001, FULL = 4002; // what the server closes the connection with when you can't get in
 
 // onOnline(true or false): the connection to the server. onMessage gets objects that someone with the same code sent.
 // pass: a secret of your own, so that the server knows you when you come back to a locked group. owner: you made the group.
-// onLock({ locked, owner }): from the server. onLocked: you can't get in.
-export async function createMeeting(code, { pass, owner, onMessage, onOnline, onLock, onLocked }) {
+// onLock({ locked, owner, limit }): from the server. limit: how many people fit in, 0 when it doesn't say. onLocked, onFull: you can't get in.
+export async function createMeeting(code, { pass, owner, onMessage, onOnline, onLock, onLocked, onFull }) {
   const base = await crypto.subtle.importKey('raw', utf8.encode(code), 'PBKDF2', false, ['deriveBits']);
   const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: utf8.encode('group meeting 1'), iterations: 300000 }, base, 384));
   const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
@@ -68,11 +68,11 @@ export async function createMeeting(code, { pass, owner, onMessage, onOnline, on
       try { m = JSON.parse(text); } catch { return; }
       knowsLocks = true;
       if (owner && m.owned === false) mine.send('{"claim":true}');
-      onLock({ locked: m.locked === true, owner: m.owner === true });
+      onLock({ locked: m.locked === true, owner: m.owner === true, limit: Number.isInteger(m.limit) ? m.limit : 0 });
     };
     mine.onclose = (e) => {
       if (left) return;
-      if (e.code === LOCKED) { left = true; onLocked(); return; }
+      if (e.code === LOCKED || e.code === FULL) { left = true; (e.code === LOCKED ? onLocked : onFull)(); return; }
       if (open) onOnline(false); else plain = !plain;
       again = setTimeout(connect, Math.min(8000, 1000 * 2 ** tries++) * (0.7 + Math.random() * 0.6));
     };
@@ -83,6 +83,7 @@ export async function createMeeting(code, { pass, owner, onMessage, onOnline, on
     send(m, fast = false) { sending = sending.then(async () => { if (fast && ws?.bufferedAmount > 40000) return; put(await lock(m)); }).catch(() => {}); },
     // Gives a function that sends m right away, for when the page closes.
     async prepare(m) { const data = await lock(m); return () => put(data); },
+    setLimit(n) { if (ws?.readyState === 1) ws.send(JSON.stringify({ limit: n })); },
     setLock(on) { if (ws?.readyState === 1) ws.send(JSON.stringify({ lock: on })); },
     close() { left = true; clearTimeout(again); ws.close(); },
     leaving() { if (knowsLocks && ws?.readyState === 1) ws.send('{"leave":true}'); }, // in a locked group you're out then

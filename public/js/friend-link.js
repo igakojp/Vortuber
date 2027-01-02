@@ -2,22 +2,25 @@
 import { createMeeting } from './friend-meet.js';
 import { createPacker, createUnpacker } from './friend-relay.js';
 
-export const MOST = 6; // people in a group at the same time, you included
+export const USUAL = 6; // people in a group at the same time, you included, unless its owner picks another limit
+const MOST = 13; // the highest limit, and the owner, who always gets in
 const isId = (v) => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v);
 
 // onState: 'joining', 'on', 'offline' (the server can't be reached) or 'full'. onPeer(id, on): someone came or left.
-// 'locked': the group is locked and you weren't in it. onLock({ locked, owner }): if it's locked, and if you can change that.
+// 'locked': the group is locked and you weren't in it. onLock({ locked, owner, limit }): if it's locked, how many people fit
+// in, and if you can change that.
 // onWant: someone needs to know everything about you (again). onName(name, at): what the others call the group, and since when.
 export function joinGroup({ code, name, nameAt = 0, pass, owner, onState, onPeer, onMessage, onName, onWant, onLock }) {
   const me = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const known = new Map(); // id -> { at, in, age, since }: who was heard of. age: how long they've been in the group, since: when they came
   const peers = new Map(); // id -> unpacker: who is in the group with you
+  let most = USUAL, counted = false; // counted: the server keeps to the limit, so it isn't up to us
   let meeting = null, left = false, inside = false, insideAt = 0, settle = 0, online = false, offlineAt = Date.now(), byeNow = () => {};
 
   const hi = (to) => meeting?.send({ t: 'hi', from: me, to, in: inside, age: inside ? Date.now() - insideAt : 0, since: insideAt, name, nameAt });
   const packer = createPacker((at, list) => { if (peers.size) meeting?.send({ t: 'data', from: me, at, list }, list.every(([, m]) => m.type === 'pose' || m.type === 'mouse')); });
   function add(id) {
-    if (!inside || peers.has(id) || peers.size >= MOST - 1) return;
+    if (!inside || peers.has(id) || peers.size >= most - 1) return;
     peers.set(id, createUnpacker((m) => onMessage(id, m)));
     onPeer(id, true, known.get(id)?.since || 0);
     meeting.send({ t: 'want', from: me, to: id });
@@ -51,7 +54,7 @@ export function joinGroup({ code, name, nameAt = 0, pass, owner, onState, onPeer
   // When too many came in at the same moment, those who were first stay.
   function full() {
     const age = inside ? Date.now() - insideAt : 0;
-    if (!inside || age > 15000 || [...known.values()].filter((k) => k.in && k.age > age).length < MOST) return false;
+    if (counted || !inside || age > 15000 || [...known.values()].filter((k) => k.in && k.age > age).length < most) return false;
     leave();
     onState('full');
     return true;
@@ -60,7 +63,7 @@ export function joinGroup({ code, name, nameAt = 0, pass, owner, onState, onPeer
   function enter() {
     settle = 0;
     if (left || inside || !online) return;
-    if ([...known.values()].filter((k) => k.in).length >= MOST) { leave(); onState('full'); return; }
+    if (!counted && [...known.values()].filter((k) => k.in).length >= most) { leave(); onState('full'); return; }
     inside = true;
     insideAt = Date.now();
     onState('on');
@@ -102,9 +105,10 @@ export function joinGroup({ code, name, nameAt = 0, pass, owner, onState, onPeer
     setTimeout(() => m?.close(), 400); // the goodbye needs a moment to get there
   }
   window.addEventListener('pagehide', onHide);
+  function out(why) { if (left) return; leave(); onState(why); }
 
   onState('joining');
-  createMeeting(code, { pass, owner, onMessage: hear, onOnline: setOnline, onLock: (m) => { if (!left) onLock(m); }, onLocked() { if (left) return; leave(); onState('locked'); } }).then(async (m) => {
+  createMeeting(code, { pass, owner, onMessage: hear, onOnline: setOnline, onLock(m) { if (left) return; counted = m.limit > 0; most = counted ? MOST : USUAL; onLock(m); }, onLocked: () => out('locked'), onFull: () => out('full') }).then(async (m) => {
     meeting = m;
     if (left) { m.close(); return; }
     byeNow = await m.prepare({ t: 'bye', from: me });
@@ -114,6 +118,7 @@ export function joinGroup({ code, name, nameAt = 0, pass, owner, onState, onPeer
     // Was this one here before you? Everyone gets the same answer, so everyone can be put in the same order.
     isBefore: (id, since) => since < insideAt || (since === insideAt && id < me),
     setLock: (on) => meeting?.setLock(on),
+    setLimit: (n) => meeting?.setLimit(n),
     rename(next, at) { name = next; nameAt = at; hi(); },
     send(m) { if (peers.size) packer.add(m); },
   };

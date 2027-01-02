@@ -1,7 +1,7 @@
 // The server that friends' groups go through. It passes on what someone in a group sends to the others in
 // it, so they never see each other's IP address. Everything is encrypted on the PCs with the group's code, so it can't be
 // read here. IP addresses are never saved or written down. The only thing that is saved: which groups have an owner, if they
-// are locked, and who may come back then, all as checksums.
+// are locked, how many fit in, and who may come back while it's locked. Groups and people are only in there as checksums.
 'use strict';
 const http = require('http');
 const crypto = require('crypto');
@@ -9,7 +9,8 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = Number(process.env.PORT) || 8080;
-const ROOM = 8; // connections in a group: 6 people, and some room for those who look if it's full
+const ROOM = 16; // connections in a group, with some room for lost ones that aren't noticed yet
+const PEOPLE = 6, MOST_PEOPLE = 12; // in a group, unless its owner picks another limit, and the most they can pick
 const MOST = 200; // connections in total
 const PER_IP = 20;
 const BIGGEST = 32 * 1024; // bytes in a message
@@ -23,12 +24,12 @@ let total = 0, sentToday = 0, day = 0;
 // ---------- Locks ----------
 // Whoever makes a group is its owner. Everyone connects with a secret of their own (?p=), and the owner's is remembered
 // here. While a group is locked, only the owner and those who were in it at that moment can connect again.
-const LOCKED = 4001; // what a connection is closed with then
+const LOCKED = 4001, FULL = 4002; // what a connection is closed with when it can't get in
 const KEEP = 90 * 864e5; // ms that a group nobody uses is remembered
 const MOST_OWNED = 20000;
 const sum = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 32);
 const FILE = process.env.STATE_DIRECTORY && path.join(process.env.STATE_DIRECTORY, 'groups.json');
-let owned = new Map(); // checksum of the channel -> { owner, locked, may: [checksums], at }
+let owned = new Map(); // checksum of the channel -> { owner, locked, limit, may: [checksums], at }
 try { owned = new Map(JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch { /* nothing yet */ }
 let saving = null;
 function keep() {
@@ -41,7 +42,15 @@ function writeDown() {
 }
 setInterval(() => { for (const [id, g] of owned) if (Date.now() - g.at > KEEP) { owned.delete(id); keep(); } }, 36e5).unref();
 
-const stateFor = (socket) => { const g = owned.get(socket.group); return frame(1, Buffer.from(JSON.stringify({ locked: !!g?.locked, owned: !!g, owner: !!g && g.owner === socket.who }))); };
+const limitOf = (g) => g?.limit || PEOPLE;
+// The people in a group, without one of them. Someone who comes back doesn't count twice.
+function peopleIn(room, without) {
+  const known = new Set();
+  let others = 0; // an older VorTuber doesn't say who it is
+  for (const s of room) if (!s.destroyed && !s.writableEnded) { if (!s.who) others++; else if (s.who !== without) known.add(s.who); }
+  return known.size + others;
+}
+const stateFor = (socket) => { const g = owned.get(socket.group); return frame(1, Buffer.from(JSON.stringify({ locked: !!g?.locked, owned: !!g, owner: !!g && g.owner === socket.who, limit: limitOf(g) }))); };
 // What an app asks for about the group itself. False when it's something else.
 function manage(room, socket, text) {
   let m;
@@ -55,6 +64,8 @@ function manage(room, socket, text) {
       g.may = m.lock ? [...new Set([...room].filter((s) => !s.destroyed && !s.writableEnded).map((s) => s.who).filter(Boolean))] : [];
       keep();
     }
+  } else if (Number.isInteger(m?.limit)) { // nobody has to go when it gets smaller
+    if (g && g.owner === socket.who) { g.limit = Math.min(MOST_PEOPLE, Math.max(2, m.limit)); keep(); }
   } else if (m?.leave === true) { // who leaves a locked group is out. Closing VorTuber or losing the connection isn't leaving.
     if (g?.may.includes(socket.who)) { g.may = g.may.filter((w) => w !== socket.who); keep(); }
     return true;
@@ -91,13 +102,14 @@ server.on('upgrade', (req, socket) => {
   const id = sum(channel), who = pass ? sum(pass) : null;
   const known = owned.get(id);
   const closed = !!known?.locked && who !== known.owner && !known.may.includes(who);
-  if (closed && !who) return refuse(socket, '503 Service Unavailable'); // an older VorTuber, which doesn't know about locks
+  const full = !closed && peopleIn(room, who) >= limitOf(known) && !(known && who === known.owner); // the owner always gets in
+  if ((closed || full) && !who) return refuse(socket, '503 Service Unavailable'); // an older VorTuber, which doesn't know about these
 
   const accept = crypto.createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   socket.setNoDelay(true);
   socket.setTimeout(0);
-  if (closed) { socket.resume(); socket.end(closing(LOCKED)); setTimeout(() => socket.destroy(), 3000).unref(); return; }
+  if (closed || full) { socket.resume(); socket.end(closing(closed ? LOCKED : FULL)); setTimeout(() => socket.destroy(), 3000).unref(); return; }
   socket.group = id;
   socket.who = who;
   if (known) { known.at = Date.now(); keep(); }

@@ -89,7 +89,7 @@
   </section>
 
   <section id="page-move" role="tabpanel" aria-labelledby="tab-move">
-    <h2>Movement <button class="reset" data-reset="reach depth bodyMove follow smoothing mirror twist legs trackArms model vrTurn glitchWild chair chairColor">Reset</button></h2>
+    <h2>Movement <button class="reset" data-reset="reach depth bodyMove follow smoothing mirror twist legs crouch trackArms model vrTurn glitchWild chair chairColor">Reset</button></h2>
     <label class="check"><span>Mirror my movement</span><input id="mirror" type="checkbox"></label>
     <label class="field" for="smoothing">Smoothing <output id="smoothingOut"></output></label>
     <input id="smoothing" type="range" min="0" max="1" step="0.05">
@@ -112,6 +112,8 @@
     <label class="field" for="follow">Side to side <output id="followOut"></output></label>
     <input id="follow" type="range" min="0" max="1.5" step="0.05">
     <label class="check"><span>Move legs when my knees are in view</span><input id="legs" type="checkbox"></label>
+    <label class="check"><span>Crouch when I crouch</span><input id="crouch" type="checkbox"></label>
+    <p class="note">Stand like you normally do and click <b>Calibrate</b> first. It only works while <b>Keyboard</b> and <b>Sit down</b> are off.</p>
 
     <h3>Sitting</h3>
     <label class="check"><span>Sit down</span><input id="sitOn" type="checkbox"></label>
@@ -370,6 +372,11 @@
         <button id="groupLeave">Leave</button>
       </div>
       <p id="groupLocked" class="note" aria-live="polite" hidden></p>
+      <div id="groupMost" hidden>
+        <label class="field" for="groupLimit">Limit</label>
+        <select id="groupLimit"></select>
+        <p class="note">More avatars take more power on everyone's PC.</p>
+      </div>
       <p id="groupState" class="note" aria-live="polite"></p>
       <ul id="people" class="people"></ul>
       <p class="note">The others see how your avatar moves and, while <b>Keyboard</b> is on, which keys you press. Before you type a password, turn on <b>Hide which keys I press</b> in the Keyboard tab. Anyone with the code can join, unless the group is locked.</p>
