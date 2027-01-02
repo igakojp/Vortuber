@@ -27,6 +27,7 @@ const defaults = {
   mouseRing: true, mouseWheelLight: true, mouseLogo: false, mouseSideLight: false, mouseColor: '#ffffff', mouseColor2: '#101828', mouseSpeed: 1, mouseBright: 1,
   micId: '', micThreshold: 0.45, talkFace: 354, autoStart: false, tab: 'setup',
   obsSize: '0', recSize: '2160', recWide: 1080, recHigh: 1920, recVoice: true,
+  glitchWild: 1, glitchKeys: null,
 };
 const stored = readStore();
 const S = { ...defaults, ...stored };
@@ -34,6 +35,7 @@ const S = { ...defaults, ...stored };
 if (stored.mousePadLight === undefined) S.mousePadLight = S.keyStrip;
 if (stored.mouseColor === undefined) Object.assign(S, { mouseColor: S.keyColor, mouseColor2: S.keyColor2, mouseSpeed: S.keySpeed, mouseBright: S.keyBright });
 S.expressions = onlyVortex(S.expressions);
+if (!S.glitchKeys?.code || !Array.isArray(S.glitchKeys.mods)) S.glitchKeys = null;
 // Expressions use Vortex's faces, which are numbers.
 function onlyVortex(list) {
   return (Array.isArray(list) ? list : []).filter((x) => x && Number.isInteger(x.face)).map((x) => ({ ...x, talk: Number.isInteger(x.talk) ? x.talk : null }));
@@ -59,6 +61,7 @@ const link = createLink((m) => {
   else if (m.type === 'vrplace') moveVr(m.devices);
   else if (m.type === 'size') showObsSize([m.width, m.height]);
   else if (m.type === 'expression') { stage.setExpression(m.id); faces.show(m.id); }
+  else if (m.type === 'glitch') { glitchAt = m.at; showGlitch(); }
 });
 link.onStatus((ok) => {
   $('linkStatus').textContent = ok ? 'Connected' : 'VorTuber is not running';
@@ -83,7 +86,7 @@ const keyboardOf = () => ({
   mouseNumbers: S.mouseNumbers && !S.keyHide, // hidden keys are swapped for others
   caseColor: S.keyCase, keyColor: S.keyCaps, sideColor: S.keySides, enterColor: S.keyEnter,
 });
-function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize) }); }
+function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize), glitchWild: S.glitchWild }); }
 const expressionsOf = () => S.expressions.map(({ id, face, talk }) => ({ id, face, talk }));
 function applyView() { stage.setView(viewOf()); sendConfig(); }
 
@@ -230,10 +233,11 @@ $('stage').addEventListener('pointerdown', (e) => { if (e.button === 0) { drag =
 $('stage').addEventListener('pointermove', (e) => { if (drag) change({ lift: clampTo('lift', drag.lift + ((e.clientY - drag.y) / $('stage').clientHeight) * ((S.framing === 'upper' ? 4.6 : 8.6) / S.zoom)) }); });
 for (const ev of ['pointerup', 'pointercancel']) $('stage').addEventListener(ev, () => { drag = null; });
 
-// ---------- Keyboard: the server reads the keys, only while this is on or an expression has a shortcut ----------
+// ---------- Keyboard: the server reads the keys, only while this is on or a shortcut is set ----------
 let recording = false; // a shortcut is being set, so none of them should go off
 function askKeys() {
   const shortcuts = S.expressions.filter((x) => x.keys).map((x) => ({ id: x.id, mods: x.keys.mods, code: x.keys.code }));
+  if (S.glitchKeys) shortcuts.push({ id: 'glitch', mods: S.glitchKeys.mods, code: S.glitchKeys.code });
   link.send({ type: 'keys', on: keysShown(), hide: S.keyHide, mouse: S.keyMouse, shortcuts, pause: recording });
 }
 function applyKeyboard() { syncEffect(); syncThemes(); syncMouse(); stage.setKeyboard(keyboardOf()); sendConfig(); }
@@ -244,7 +248,9 @@ function showKeys(state, message = '') {
   $('keyMsg').classList.toggle('bad', real === 'error');
   $('keyMsg').textContent = real === 'error' ? message : '';
   $('keyOffNote').hidden = $('mouseOffNote').hidden = S.keys;
-  if (state === 'error' && !S.keys && S.expressions.some((x) => x.keys)) faces.say(`Shortcuts don't work. ${message}`, true);
+  if (state !== 'error' || S.keys) return;
+  if (S.expressions.some((x) => x.keys)) faces.say(`Shortcuts don't work. ${message}`, true);
+  if (S.glitchKeys) glitch.say(`The shortcut doesn't work. ${message}`, true);
 }
 $('keyToggle').onclick = () => { S.keys = !S.keys; save(); showKeys(S.keys ? 'starting' : 'off'); askKeys(); applyKeyboard(); };
 $('keyOnHere').onclick = $('mouseOnHere').onclick = () => $('keyToggle').click();
@@ -961,8 +967,29 @@ function getFaces() {
   })().catch((e) => { vortexFaces = null; throw e; });
   return vortexFaces;
 }
+// The glitch has a shortcut too, which works the same way.
+let glitchAt = null; // when it started, or null while it is off
+const glitch = {
+  name: 'Glitch',
+  does: 'turns the glitch on and off',
+  get keys() { return S.glitchKeys; },
+  set keys(keys) { S.glitchKeys = keys; },
+  say(text, bad = false) { $('glitchMsg').textContent = text; $('glitchMsg').classList.toggle('bad', bad); },
+  draw(drawKeys) { drawKeys($('glitchKeys'), glitch); $('glitchNoKeys').hidden = !S.glitchKeys; },
+};
+function showGlitch() {
+  stage.setGlitch(glitchAt, S.glitchWild);
+  $('glitchOn').checked = glitchAt !== null;
+  $('glitchNow').hidden = glitchAt === null;
+}
+$('glitchOn').onchange = () => link.send({ type: 'glitch', on: $('glitchOn').checked });
+$('glitchStop').onclick = () => link.send({ type: 'glitch', on: false });
+$('glitchNoKeys').onclick = () => { faces.stopRecording(); S.glitchKeys = null; save(); askKeys(); glitch.say(''); faces.render(); };
+bindRange('glitchWild', pct, () => { showGlitch(); sendConfig(); });
+
 const faces = createExpressions({
   list: S.expressions,
+  other: glitch,
   getFaces,
   onChange: () => { save(); stage.setExpressions(expressionsOf()); sendConfig(); askKeys(); },
   onListen: (on) => { recording = on; askKeys(); },

@@ -3,7 +3,7 @@
 //  - Forwards /vortex/... to https://playvortex.io/... (Vortex sends no CORS headers, so the browser can't fetch it directly)
 //  - Downloads the MediaPipe tracking models once and serves them from ./cache (/mp/...)
 //  - Relays live tracking data from the control page to every OBS overlay over a WebSocket at /ws
-//  - Reads the keys and the mouse for the avatar's keyboard and the expression shortcuts while those are used (keys.ps1)
+//  - Reads the keys and the mouse for the avatar's keyboard and the shortcuts while those are used (keys.ps1)
 //  - Saves the recordings that the control page makes
 //  - Reads where the VR headset, controllers and trackers are while a control page uses VR (vr.ps1)
 'use strict';
@@ -227,8 +227,8 @@ function broadcast(from, text) {
 }
 
 // ---------- Keys and mouse for the avatar's keyboard ----------
-// Only read while a control page has the keyboard turned on or an expression has a shortcut. With only shortcuts, no keys
-// are passed on. With the keyboard on, they go to VorTuber's own pages. They are never saved.
+// Only read while a control page has the keyboard turned on or a shortcut is set. With only shortcuts, no keys are
+// passed on. With the keyboard on, they go to VorTuber's own pages. They are never saved.
 const keyUsers = new Map(); // control page -> { on, hide, mouse, shortcuts, pause }
 const someUser = (test) => [...keyUsers.values()].some(test);
 let reader = null;
@@ -265,12 +265,23 @@ function setExpression(id) {
   broadcast(null, JSON.stringify({ type: 'expression', id: expression }));
 }
 
+// ---------- Glitch: off when VorTuber opens, and its shortcut turns it on and off ----------
+const GLITCH = 'glitch'; // the id of its shortcut
+let glitchAt = null; // when it was turned on
+
+function setGlitch(on) {
+  glitchAt = on ? glitchAt ?? Date.now() : null;
+  broadcast(null, JSON.stringify({ type: 'glitch', at: glitchAt }));
+}
+
 function checkShortcut(code) {
   if (someUser((u) => u.pause)) return;
   const hits = [...keyUsers.values()].flatMap((u) => u.shortcuts)
     .filter((s) => s.code === code && s.mods.every((m) => MODIFIERS[m].some((k) => heldKeys.has(k))))
     .sort((a, b) => b.mods.length - a.mods.length); // Ctrl + F1 goes before F1
-  if (hits.length) setExpression(hits[0].id === expression ? null : hits[0].id);
+  if (!hits.length) return;
+  if (hits[0].id === GLITCH) setGlitch(glitchAt === null);
+  else setExpression(hits[0].id === expression ? null : hits[0].id);
 }
 
 const heldButtons = new Set();
@@ -442,6 +453,7 @@ server.on('upgrade', (req, socket) => {
   socket.write(frame(JSON.stringify({ type: 'version', id: VERSION })));
   if (lastConfig) socket.write(frame(lastConfig));
   socket.write(frame(JSON.stringify({ type: 'expression', id: expression })));
+  socket.write(frame(JSON.stringify({ type: 'glitch', at: glitchAt })));
 
   let buf = Buffer.alloc(0);
   let parts = [];
@@ -473,6 +485,7 @@ server.on('upgrade', (req, socket) => {
         if (text.startsWith('{"type":"keys"')) { try { keyRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"vr"')) { try { vrRequest(socket, JSON.parse(text)); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"expression"')) { try { setExpression(JSON.parse(text).id); } catch { /* not a real request */ } continue; }
+        if (text.startsWith('{"type":"glitch"')) { try { setGlitch(JSON.parse(text).on === true); } catch { /* not a real request */ } continue; }
         if (text.startsWith('{"type":"config"')) lastConfig = text;
         broadcast(socket, text);
       }

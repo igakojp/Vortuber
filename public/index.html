@@ -83,7 +83,7 @@
   </section>
 
   <section id="page-move" role="tabpanel" aria-labelledby="tab-move">
-    <h2>Movement <button class="reset" data-reset="reach depth bodyMove follow smoothing mirror twist legs trackArms model vrTurn vrHideKeys">Reset</button></h2>
+    <h2>Movement <button class="reset" data-reset="reach depth bodyMove follow smoothing mirror twist legs trackArms model vrTurn vrHideKeys glitchWild">Reset</button></h2>
     <label class="check"><span>Mirror my movement</span><input id="mirror" type="checkbox"></label>
     <label class="field" for="smoothing">Smoothing <output id="smoothingOut"></output></label>
     <input id="smoothing" type="range" min="0" max="1" step="0.05">
@@ -106,6 +106,17 @@
     <label class="field" for="follow">Side to side <output id="followOut"></output></label>
     <input id="follow" type="range" min="0" max="1.5" step="0.05">
     <label class="check"><span>Move legs when my knees are in view</span><input id="legs" type="checkbox"></label>
+
+    <h3>Glitch</h3>
+    <label class="check"><span>Make the avatar bug out</span><input id="glitchOn" type="checkbox"></label>
+    <label class="field" for="glitchWild">How wild <output id="glitchWildOut"></output></label>
+    <input id="glitchWild" type="range" min="0.3" max="1.5" step="0.05">
+    <div class="row keys glitch">
+      <button id="glitchKeys"></button>
+      <button id="glitchNoKeys">Remove</button>
+    </div>
+    <p class="note">It bugs out, is fine for a few seconds, and starts over. The shortcut turns it on and off in any window. It's always off when VorTuber opens.</p>
+    <p id="glitchMsg" class="note" aria-live="polite"></p>
 
     <h3>VR</h3>
     <p id="vrSeen" class="note"></p>
@@ -365,6 +376,7 @@
     <div class="messages" aria-live="polite">
       <p id="updateMsg" class="note" hidden>A new version is ready. <button id="updateHere" class="link">Restart and update</button></p>
       <p id="recMsg" class="note" hidden><span id="recText"></span> <button id="recOpen" class="link">Show it</button></p>
+      <p id="glitchNow" class="note" hidden>The avatar is glitching. <button id="glitchStop" class="link">Stop it</button></p>
       <p id="camMsg" class="note"></p>
       <p id="vrMsg" class="note"></p>
       <p id="micMsg" class="note"></p>

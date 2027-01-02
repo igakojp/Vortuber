@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three/three.module.js';
 import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
 import { createKeyboard, makeReflections } from './keyboard.js';
 import { createMouse } from './mouse.js';
+import { createGlitch } from './glitch.js';
 
 const API = '/vortex';
 const BASE_YAW = Math.PI; // Vortex models face -Z; turn them toward the camera
@@ -176,6 +177,9 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   // Live (smoothed) pose and the latest target pose.
   const restArm = () => ({ on: false, rel: null, d: new THREE.Vector3(0, -1, 0), s: new THREE.Vector3(0, 0, 1), speed: { rel: {}, d: {}, s: {} } });
   let target = null;
+  let tracked = null; // what the camera or VR says. target is the same, unless the avatar glitches.
+  let glitch = null; // { at, wild, poseAt } while that is on
+  let broken = null; // the pose while it is broken. In between it is fine for a few seconds.
   const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], legsTo: [new THREE.Quaternion(), new THREE.Quaternion()], up0: 0, up1: 0, turn: 0, swing: 0, swingSpeed: 0, talk: 0, free: 1, hYaw: 0, hPitch: 0, hRoll: 0, busy: 0, glance: 0, look: 0, tap: 0, arms: [restArm(), restArm()] };
   const speed = {}; // of the values in live
 
@@ -513,7 +517,15 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     return goals;
   }
 
-  function setPose(p) { target = p; }
+  function setPose(p) { tracked = p; }
+
+  // at: when it started, or null when it is off. wild: how far it goes, 1 is normal.
+  function setGlitch(at, wild = 1) { glitch = at == null ? null : { at, wild, poseAt: glitch?.at === at ? glitch.poseAt : createGlitch(at) }; }
+  function glitched() {
+    if (!glitch) return null;
+    const half = camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+    return glitch.poseAt(Date.now() - glitch.at, { wild: glitch.wild, armLen: avatar.armLen, half, holdsOn: desk.on });
+  }
 
   // ---- Keyboard: a hand the camera doesn't see types on it ----
   const HOME = ['20', '25']; // D and K, where the hands wait
@@ -669,7 +681,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       const a = target && target.arms && target.arms[i];
       if (a && a.on && a.seen !== false && !neverTracked(i)) p.seenAt = now;
       const was = p.typing;
-      p.typing = now - p.seenAt > 300;
+      p.typing = now - p.seenAt > 300 || !!broken; // while it is broken, both hands hang on to the desk
       if (!p.typing) { p.held = []; p.key = null; return null; }
       p.fresh = !was;
       const grip = desk.mouse && pointer.on && i === mouseHand() ? 'palm' : 'finger';
@@ -714,7 +726,7 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
       away.addScaledVector(up, -high);
       const idle = now - p.at > 1500;
       const wait = idle ? 7 + 1.6 * Math.sin(now / 850 + i * 1.9) : 12;
-      const goal = (s.down ? 0 : wait * scale) + Math.min(0.4, away.length() * 0.35);
+      const goal = (s.down || broken ? 0 : wait * scale) + Math.min(0.4, away.length() * 0.35);
       high += (goal - high) * (1 - Math.exp(-dt * (settling ? 9 : s.down ? 42 : idle ? 7 : 20)));
       away.multiplyScalar(Math.exp(-dt * (settling ? 9 : s.mouse ? (pointer.holds ? 60 : 24) : s.down ? 32 : 13)));
       p.tip.copy(s.spot).add(away).addScaledVector(up, high);
@@ -798,7 +810,10 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   function step(dt) {
     if (!avatar) return;
     // Higher smoothing = slower follow.
-    const w = -20 * Math.log(Math.max(0.001, view.smoothing * 0.9));
+    const calmW = -20 * Math.log(Math.max(0.001, view.smoothing * 0.9));
+    broken = glitched();
+    target = broken || tracked;
+    const w = glitch ? Math.max(calmW, 24) : calmW; // a glitch is quick, however smooth the rest is
     const t = target;
     const L = avatar.armLen;
     const follow = (key, goal) => glide(live, speed, key, goal, w, dt);
@@ -906,5 +921,5 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   resize();
   requestAnimationFrame(loop);
 
-  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setKeyboard, pressKey, useMouse, resize, setSharp, capture, get loaded() { return !!avatar; } };
+  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setGlitch, setKeyboard, pressKey, useMouse, resize, setSharp, capture, get loaded() { return !!avatar; } };
 }

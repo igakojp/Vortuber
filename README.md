@@ -35,6 +35,7 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 
 - **Voice:** pick the face your avatar shows while you talk. If it changes when you're quiet, raise the mic trigger.
 - **Faces:** add expressions you turn on with a shortcut.
+- **Glitch:** make the avatar bug out with a shortcut, just for fun.
 - **Keyboard:** click **Keyboard** under the avatar to make it type and use a mouse along with you.
 - **View:** show the full body or only the upper body, and set the zoom.
 - **Record:** click **Record** under the avatar to make a video of it with no background.
@@ -52,6 +53,10 @@ The shortcut works in any window (Windows only) while VorTuber is running. Press
 You can also pick a face for while you talk. Without one, the expression keeps its normal face when you talk.
 
 Other programs still get the keys too, so pick ones they don't use.
+
+## Glitch
+
+In **Movement**, turn on **Make the avatar bug out** and it gets dragged around in broken poses, is fine for a few seconds, and starts over. It works with or without a camera. While **Keyboard** is on, its hands hang on to the keyboard and mouse. **How wild** sets how far it goes. Click **Set a shortcut** to turn it on and off from any window. It's always off when VorTuber opens.
 
 ## Keyboard
 
@@ -124,7 +129,7 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 Your camera and mic are only used on your PC. OBS gets the movement, never the picture or the sound.
 Recordings are only saved on your PC. They show the avatar, never your camera, and have your voice only while **Record my voice** is on.
 The camera box only shows lines, unless you hold **Hold to show me**.
-The mouse is only read while **Keyboard** is on. Key presses are read while it's on or an expression has a shortcut, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC and are never saved.
+The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC and are never saved.
 Your headset, controllers and trackers are only read while **VR** is on.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.

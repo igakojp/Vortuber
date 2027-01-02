@@ -49,6 +49,8 @@
   }
 
   let talkTimer = 0;
+  let glitchAt = null, glitchWild = 1;
+  const showGlitch = () => stage.setGlitch(glitchAt, glitchWild);
   const link = createLink((m) => {
     if (m.type === 'pose') stage.setPose(m.pose);
     else if (m.type === 'version') checkVersion(m.id);
@@ -59,6 +61,7 @@
       if (m.on) talkTimer = setTimeout(() => stage.setTalking(false), 2500);
     }
     else if (m.type === 'expression') stage.setExpression(m.id);
+    else if (m.type === 'glitch') { glitchAt = m.at; showGlitch(); }
     else if (m.type === 'key') stage.pressKey(m.code, m.down);
     else if (m.type === 'mouse' || m.type === 'click' || m.type === 'wheel') stage.useMouse(m);
     else if (m.type === 'config') {
@@ -67,6 +70,8 @@
       stage.setExpressions(m.expressions || []);
       stage.setKeyboard(m.keyboard);
       stage.setSharp(m.sharp || 0);
+      glitchWild = m.glitchWild ?? 1;
+      showGlitch();
       tellSize();
       if (!fixedUser) showUser(m.userId);
     }

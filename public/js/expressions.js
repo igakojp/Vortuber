@@ -7,11 +7,13 @@ const make = (tag, props = {}, ...children) => { const el = Object.assign(docume
 
 // list: the saved expressions, changed in place. getFaces: Vortex's faces. onChange: something was edited.
 // onListen: true while a shortcut is being recorded. onShow: turn an expression on, or off with null.
-export function createExpressions({ list, getFaces, onChange, onListen, onShow }) {
+// other: something else with a shortcut, { name, keys, does, say, draw }. It gets its own messages and draws itself.
+export function createExpressions({ list, other, getFaces, onChange, onListen, onShow }) {
   let shown = null;
   let recording = null; // the expression that is waiting for a shortcut
 
   const say = (text, bad = false) => { $('exprMsg').textContent = text; $('exprMsg').classList.toggle('bad', bad); };
+  const sayTo = (x, ...text) => (x === other ? other.say : say)(...text);
 
   // ---- Picking a face ----
   const picker = $('facePicker');
@@ -53,7 +55,7 @@ export function createExpressions({ list, getFaces, onChange, onListen, onShow }
     if (again) return;
     recording = x;
     onListen(true);
-    say('');
+    sayTo(x, '');
     render();
   }
   let letGo = null; // the new shortcut only starts to work once its key is up, or it would go off right away
@@ -62,15 +64,16 @@ export function createExpressions({ list, getFaces, onChange, onListen, onShow }
     e.preventDefault();
     e.stopPropagation();
     if (letGo || isModifier(e)) return;
-    if (e.key === 'Escape') { say(''); return stopRecording(); }
+    if (e.key === 'Escape') { sayTo(recording, ''); return stopRecording(); }
     const keys = readShortcut(e);
-    if (!keys) return say("That key can't be used. Try another one.", true);
-    const other = list.find((x) => x !== recording && sameShortcut(x.keys, keys));
-    if (other) return say(`${keys.name} is already used by ${other.name}.`, true);
-    recording.keys = keys;
+    if (!keys) return sayTo(recording, "That key can't be used. Try another one.", true);
+    const taken = [...list, other].find((x) => x !== recording && sameShortcut(x.keys, keys));
+    if (taken) return sayTo(recording, `${keys.name} is already used by ${taken.name}.`, true);
+    const x = recording;
+    x.keys = keys;
     recording = null;
     letGo = () => { letGo = null; onListen(false); onChange(); };
-    say(!keys.mods.length && /^(.|Space|Enter|Tab|Backspace)$/.test(keys.name) ? `${keys.name} also changes your face while you type. F keys or Ctrl + Alt work better.` : '');
+    sayTo(x, !keys.mods.length && /^(.|Space|Enter|Tab|Backspace)$/.test(keys.name) ? `${keys.name} also ${x === other ? other.does : 'changes your face'} while you type. F keys or Ctrl + Alt work better.` : '');
     render();
   }, true);
   window.addEventListener('keyup', (e) => { if (letGo && !isModifier(e)) letGo(); }, true);
@@ -82,6 +85,12 @@ export function createExpressions({ list, getFaces, onChange, onListen, onShow }
     b.append(face == null ? make('span', { className: 'none', textContent: '+' }) : make('img', { alt: '', src: faceUrl(face) }), label);
     b.onclick = open;
     return b;
+  }
+  function drawKeys(button, x) {
+    button.textContent = recording === x ? 'Press the keys…' : x.keys ? x.keys.name : 'Set a shortcut';
+    button.classList.toggle('waiting', recording === x);
+    button.title = recording === x ? 'Esc cancels' : 'Change the shortcut';
+    button.onclick = () => record(x);
   }
   function card(x) {
     const name = make('input', { type: 'text', value: x.name, maxLength: 40 });
@@ -98,10 +107,8 @@ export function createExpressions({ list, getFaces, onChange, onListen, onShow }
     };
     const face = slot(x.face, 'Not talking', () => pick({ title: 'Face when not talking', current: x.face }, (f) => { x.face = f; onChange(); render(); }));
     const talk = slot(x.talk, x.talk == null ? 'Talking (optional)' : 'Talking', () => pick({ title: 'Face while talking', current: x.talk, optional: true }, (f) => { x.talk = f; onChange(); render(); }));
-    const keys = make('button', { type: 'button', textContent: recording === x ? 'Press the keys…' : x.keys ? x.keys.name : 'Set a shortcut' });
-    keys.classList.toggle('waiting', recording === x);
-    keys.title = recording === x ? 'Esc cancels' : 'Change the shortcut';
-    keys.onclick = () => record(x);
+    const keys = make('button', { type: 'button' });
+    drawKeys(keys, x);
     const on = shown === x.id;
     const show = make('button', { type: 'button', textContent: on ? 'Go back' : 'Show' });
     show.onclick = () => onShow(on ? null : x.id);
@@ -109,7 +116,7 @@ export function createExpressions({ list, getFaces, onChange, onListen, onShow }
     box.classList.toggle('on', on);
     return box;
   }
-  function render() { $('exprList').replaceChildren(...list.map(card)); }
+  function render() { $('exprList').replaceChildren(...list.map(card)); other.draw(drawKeys); }
 
   $('exprAdd').onclick = () => pick({ title: 'Face when not talking' }, (face, name) => {
     list.push({ id: crypto.randomUUID(), name: name || `Expression ${list.length + 1}`, face, talk: null, keys: null });
@@ -118,5 +125,5 @@ export function createExpressions({ list, getFaces, onChange, onListen, onShow }
     render();
   });
   render();
-  return { show(id) { if (id !== shown) { shown = id; render(); } }, say };
+  return { show(id) { if (id !== shown) { shown = id; render(); } }, say, render, stopRecording };
 }

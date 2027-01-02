@@ -38,6 +38,8 @@ h3 output { float: right; font-weight: 400; color: var(--muted); }
 .link:hover { background: none; color: var(--text); }
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; min-width: 0; }
+.glitch { margin-top: 12px; }
+.glitch #glitchKeys { flex: 1; }
 .halves button { flex: 1; }
 .size { flex: 1; min-width: 0; margin: 10px 0 0; font-size: 14px; }
 .size input { margin-top: 6px; }
