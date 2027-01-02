@@ -3,6 +3,7 @@
 // y up, z toward the viewers, and the player faces the viewers.
 // Two controllers are enough. Trackers add what they are worn on: hips, chest, elbows, knees and feet.
 import * as THREE from '../vendor/three/three.module.js';
+import { createArmSide } from './armside.js';
 
 const { clamp } = THREE.MathUtils;
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -44,7 +45,7 @@ export function createVr() {
   let under = null; // without a hip tracker: where the hips probably are
   let lastT = 0;
   let last = null; // what was read last, for calibrating
-  const sides = [V3(0, 0, 1), V3(0, 0, 1)];
+  const sides = [createArmSide(), createArmSide()];
   const hands = [null, null];
 
   function forget() { worn = new Map(); tall = 0; fixed = false; uprightAt = 0; bodyYaw = null; base = under = null; turns = 0; last = null; }
@@ -205,13 +206,16 @@ export function createVr() {
       const elbow = tracked ? tracked.p : bendElbow(shoulder, c.p, size, o ? 1 : -1, across);
       const d = toScreen(c.p.clone().sub(elbow));
       if (d.length() < 0.03) d.set(0, -1, 0); else d.normalize();
-      // Which way the front of the arm faces. It carries over and settles toward the viewers, or follows the controller.
-      const flat = (v) => v.addScaledVector(d, -v.dot(d));
-      const wanted = settings.twist ? flat(toScreen(UP.clone().applyQuaternion(c.q))) : flat(sides[i].clone()).addScaledVector(flat(V3(0, 0, 1)), 0.1);
-      if (wanted.length() > 0.05) sides[i].copy(wanted).normalize();
+      // Which way the front of the arm faces. With "Turn arms with my wrists" the controller decides.
+      const s = V3(...sides[i](d.toArray(), t));
+      if (settings.twist) {
+        const top = toScreen(UP.clone().applyQuaternion(c.q));
+        top.addScaledVector(d, -top.dot(d));
+        if (top.length() > 0.05) s.copy(top).normalize();
+      }
       const far = toScreen(c.p.clone().sub(shoulder)).multiplyScalar(settings.reach / (ARM * size));
       const x = (toScreen(c.p.clone().sub(neck)).x / (SHOULDERS * size)) * settings.reach;
-      const pose = { on: true, seen: true, rel: [x, far.y, clamp(far.z * settings.depth, -1.2, 1.2)].map(r3), d: d.toArray().map(r3), s: sides[i].toArray().map(r3) };
+      const pose = { on: true, seen: true, rel: [x, far.y, clamp(far.z * settings.depth, -1.2, 1.2)].map(r3), d: d.toArray().map(r3), s: s.toArray().map(r3) };
       hands[i] = { pose, t };
       return pose;
     });

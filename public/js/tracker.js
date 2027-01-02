@@ -5,6 +5,7 @@
 // The model files are served (and kept on disk) by the local server under /mp/.
 // Directions are in screen axes: x right, y up, z toward the camera.
 // Arm positions: x in shoulder widths from the middle of the chest, y and z in arm lengths from the shoulder.
+import { createArmSide } from './armside.js';
 const MODEL = '/mp/models';
 const POSE_MODELS = {
   lite: `${MODEL}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
@@ -39,7 +40,6 @@ class OneEuro {
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
 const norm = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const avg = (...ps) => ps.reduce((s, p) => [s[0] + p[0] / ps.length, s[1] + p[1] / ps.length, s[2] + p[2] / ps.length], [0, 0, 0]);
@@ -123,7 +123,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
   const settings = { mirror: true, reach: 1.0, follow: 0.6, body: 1, legs: true, twist: false, depth: 1.0, smoothing: 0.5, arms: true, face: !!faceLm };
   const calib = loadCalib();
   const filters = new Map();
-  const armState = [0, 1].map(() => ({ on: false, seen: 0, last: null, side: [0, 0, 1], hw: null, pw: null, noise: 0, hold: false, leftAt: 0, pin: 0, handAt: -1e9, raw: null, rawT: 0, d: [0, 1, 0], gap: null, hidden: false, awayAt: 0, out: false, aside: false }));
+  const armState = [0, 1].map(() => ({ on: false, seen: 0, last: null, side: createArmSide(), hw: null, pw: null, noise: 0, hold: false, leftAt: 0, pin: 0, handAt: -1e9, raw: null, rawT: 0, d: [0, 1, 0], gap: null, hidden: false, awayAt: 0, out: false, aside: false }));
   let faceHeld = null; // the last head angle and distance the face gave
   let headNow = null;
   let bothSeen = 0; // pictures in a row with both hands in view
@@ -552,13 +552,8 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       st.d = d;
       st.z = endZ;
 
-      // Which way the arm's side faces. Normally it carries over from the last frame and settles toward the
-      // camera, so the arm never spins by itself. With "Turn arms with my wrists" the knuckles decide.
-      const across = (v) => sub(v, d.map((x) => x * dot(v, d)));
-      const toCam = across([0, 0, 1]);
-      let side = add(across(st.side), toCam.map((x) => x * 0.1));
-      side = len(side) > 1e-3 ? norm(side) : norm(across([1, 0, 0]));
-      st.side = side;
+      // Which way the front of the arm faces. With "Turn arms with my wrists" the knuckles decide.
+      let side = st.side(d, t);
       if (settings.twist && h) {
         const HW = (j) => { const v = toWorld(h.world[j]); return [filt(`${key}h${j}x`, v[0], t), filt(`${key}h${j}y`, v[1], t), filt(`${key}h${j}z`, v[2], t)]; };
         side = norm(sub(HW(5), HW(17)));
