@@ -1,0 +1,83 @@
+# Makes the Linux app, tries it out, and puts it in the release "linux", whenever something inside the app changed.
+# That release stays apart from the Windows ones, because the Windows app always looks at the latest release.
+name: Make the Linux app
+on:
+  push:
+    branches: [main]
+    paths:
+      - desktop/main.js
+      - desktop/updater.js
+      - desktop/package.json
+      - desktop/icon.png
+      - desktop/keys-linux.c
+      - desktop/linux.json
+      - desktop/build-linux.sh
+      - desktop/test-linux.mjs
+      - .github/workflows/linux.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: linux
+jobs:
+  # Made on an older system, so that it also runs there.
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update -q && sudo apt-get install -yq libx11-dev libxi-dev libxrandr-dev
+      # When a step fails, the end of what it said is shown on the page of the run.
+      - name: Build
+        run: |
+          base=$(node -p "require('./desktop/package.json').version.replace(/\.\d+$/, '')")
+          if ! bash desktop/build-linux.sh "$base.$GITHUB_RUN_NUMBER" > build.log 2>&1; then
+            cat build.log
+            echo "::error title=Build::$(tail -c 3000 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          fi
+          tail -n 40 build.log
+          cp "${TMPDIR:-/tmp}/vortuber-linux/keys" dist/keys
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: dist/
+          retention-days: 3
+
+  # Tried on a newer one, where programs have to do without a part of the sandbox.
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: dist
+      - run: sudo apt-get update -q && sudo apt-get install -yq xvfb xdotool python3-evdev libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxi6 libxrandr2
+      - name: Try it out
+        run: |
+          chmod +x dist/VorTuber-Linux.AppImage dist/keys
+          xvfb-run -a -s "-screen 0 1400x900x24" node desktop/test-linux.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: dist/*.png
+          if-no-files-found: ignore
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./dist/app.json').version")
+          notes="Download VorTuber-Linux.AppImage, allow it to run as a program and open it. If you already have VorTuber, it updates by itself."
+          gh release view linux > /dev/null 2>&1 || gh release create linux --target "$GITHUB_SHA" --title "VorTuber for Linux" --notes "$notes" --prerelease --latest=false
+          gh release upload linux dist/VorTuber-Linux.AppImage --clobber
+          gh release upload linux dist/app.json --clobber
+          gh release edit linux --title "VorTuber $version for Linux" --prerelease --latest=false

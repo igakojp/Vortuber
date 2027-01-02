@@ -6,7 +6,9 @@ Move a Vortex avatar with your webcam or your VR headset and show it in OBS with
 
 **[Download VorTuber for Mac](https://github.com/igakojp/Vortuber/releases/download/mac/VorTuber-Mac.dmg)** (new, and not tried on many Macs yet)
 
-You need a 64-bit Windows PC or a Mac with macOS 12 or newer, a webcam or a VR headset, and [OBS](https://obsproject.com). A microphone is optional.
+**[Download VorTuber for Linux](https://github.com/igakojp/Vortuber/releases/download/linux/VorTuber-Linux.AppImage)** (new, and not tried on many PCs yet)
+
+You need a 64-bit Windows or Linux PC (Intel or AMD) or a Mac with macOS 12 or newer, a webcam or a VR headset, and [OBS](https://obsproject.com). A microphone is optional.
 
 ## Setup
 
@@ -24,6 +26,13 @@ On a Mac:
 2. Open VorTuber from there. macOS blocks it the first time, because the app isn't signed. Close the message.
 3. Open **System Settings**, **Privacy & Security**, scroll down and click **Open Anyway**.
 4. Allow the camera and the microphone when macOS asks. For the keyboard, the mouse and shortcuts, turn on VorTuber under **Privacy & Security**, **Input Monitoring**, then restart it.
+
+On Linux:
+
+1. Download `VorTuber-Linux.AppImage` from the link above and put it where you want to keep it. VorTuber needs to be able to write in that folder to update itself.
+2. Right-click it, open **Properties** and allow it to run as a program. In a terminal that is `chmod +x VorTuber-Linux.AppImage`.
+3. Open it. From then on it's also in the menu with your other programs.
+4. The keyboard, the mouse and shortcuts work right away on X11. Wayland hides the keys of other windows, so there you have to allow it: type `sudo usermod -aG input $USER` in a terminal and restart the PC. Every program you run can read the keyboard then, so only do that if you're fine with it. Or pick X11 or Xorg where you log in.
 
 ### 2. Pick your avatar, webcam and mic
 
@@ -56,9 +65,11 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 
 ### Running and updating
 
-Closing the window leaves VorTuber running in the background, with its icon next to the clock, or in the menu bar on a Mac. Your camera and mic stay on if you turned them on. Click the icon to open the window again, or right-click it and pick **Quit**.
+Closing the window leaves VorTuber running in the background, with its icon next to the clock, or in the menu bar on a Mac. Your camera and mic stay on if you turned them on. Click the icon to open the window again, or right-click it and pick **Quit**. Some Linux desktops don't show such icons. Open VorTuber again there to get the window back, or right-click it in the menu to quit.
 
-VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on or you're recording. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. On a Mac that needs VorTuber to be in **Applications**, and macOS may ask for its permissions again after such an update. Without internet it opens the version you have.
+While the window is closed or minimized, VorTuber doesn't draw your avatar in it, so it takes less power. Tracking, OBS and recording go on.
+
+VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on or you're recording. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. On Linux the `.AppImage` is replaced. On a Mac that needs VorTuber to be in **Applications**, and macOS may ask for its permissions again after such an update. Without internet it opens the version you have.
 
 **What's new** in **Setup** shows what changed in each update. You can also read it [here](public/updates.md).
 
@@ -87,6 +98,7 @@ Under **Lights** you can pick an effect, such as fire, rain, or keys that light 
 
 Viewers and friends in your group could read what you type. Turn the keyboard off or tick **Hide which keys I press** before you type a password.
 Windows hides keys and clicks in programs that run as administrator. To show those too, quit VorTuber, right-click its icon on the desktop and pick **Run as administrator**.
+On Linux with Wayland, nobody can ask where the pointer is. The avatar's mouse moves along with yours, but not to the exact place.
 
 ## Mouse
 
@@ -100,7 +112,7 @@ Windows only reports two side buttons. If your mouse has more and they type 1, 2
 
 VorTuber can follow a VR headset, controllers and body trackers through [SteamVR](https://store.steampowered.com/app/250820/SteamVR/). That works with headsets that run on SteamVR, including a Quest that is connected to the PC with Steam Link, Link or Virtual Desktop.
 
-On a Mac it works differently, see below.
+On a Mac and on Linux it works differently, see below.
 
 1. Start SteamVR and click **VR** under the avatar.
 2. Put your headset on. The avatar follows you as soon as you wear it, also while you play.
@@ -112,11 +124,11 @@ A headset and two controllers move the head, body and arms. For full body, add t
 - Starting VR turns **Keyboard** off once, so the arms follow your hands. Click **Keyboard** to turn it back on: the arms then type and use the mouse, while the head, body and legs still follow you. When VR ends, the keyboard comes back if it was on.
 - The avatar keeps facing the viewers when you turn. With **Turn all the way around with me** it shows its back when you do.
 
-### VR on a Mac
+### VR on a Mac or on Linux
 
-There is no SteamVR for Macs, so the headset uses its own browser instead. This is made for headsets with a browser that supports WebXR, such as a Quest.
+VorTuber only uses SteamVR on Windows, so here the headset uses its own browser instead. This is made for headsets with a browser that supports WebXR, such as a Quest.
 
-1. Connect the headset to the same Wi-Fi as the Mac and click **VR** under the avatar. It shows an address.
+1. Connect the headset to the same Wi-Fi as the computer and click **VR** under the avatar. It shows an address. On Linux it needs `openssl`, which most have, and a firewall may have to let port 7421 through.
 2. Open that address in the headset's browser, with the number at the end. The browser warns about it the first time, because VorTuber makes its own certificate. Click **Advanced**, then continue.
 3. Click **Start**. The avatar follows your head and both controllers or hands. Calibrate it like above.
 
@@ -182,7 +194,7 @@ Recordings are only saved on your PC. They show the avatar, never your camera, a
 The camera box only shows lines, unless you hold **Hold to show me**.
 The mouse is only read while **Keyboard** is on. Key presses are read while it's on or a shortcut is set, and with only shortcuts they never leave the PC. They only go to VorTuber's own pages on this PC, and to your friends while you're in a group, and are never saved.
 Friends in your group get your avatar, its settings and how it moves, never your camera or your voice. While **Keyboard** is on they also see which keys you press, unless **Hide which keys I press** is on: then every key is swapped for a random one before it's sent. While you're in a group, all of this goes through VorTuber's server, encrypted with the group's code so the server can't read it. Like any website it needs your IP address for that, but it doesn't save it or show it to the others. It only remembers which groups have an owner, if they are locked, their limit and who may come back while they are locked. Groups and people are only in there as checksums.
-Your headset, controllers and trackers are only read while **VR** is on. On a Mac, VorTuber has a page for the headset on your Wi-Fi during that time, which only opens with the number in its address.
+Your headset, controllers and trackers are only read while **VR** is on. On a Mac and on Linux, VorTuber has a page for the headset on your Wi-Fi during that time, which only opens with the number in its address.
 
 When it opens, the desktop app asks GitHub if there is a new version. It sends nothing about you.
 
@@ -191,6 +203,8 @@ When it opens, the desktop app asks GitHub if there is a new version. It sends n
 You need [Node.js](https://nodejs.org) 18 or newer for this. Run `desktop\build.ps1` in PowerShell. It makes `dist\VorTuber-Setup.exe`. Changes to the pages, the server or `desktop\app.js` don't need a new .exe: push them to `main` and everyone gets them the next time they open VorTuber.
 
 The Mac app is made by GitHub after a push that changes something inside it (`.github/workflows/mac.yml`). On a Mac you can run `desktop/build-mac.sh` yourself. `desktop/keys.c` is what reads the keyboard and mouse there.
+
+The Linux app is made and tested the same way (`.github/workflows/linux.yml`), with `desktop/build-linux.sh` and `desktop/keys-linux.c`.
 
 ## The server for groups
 

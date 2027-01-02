@@ -1,0 +1,17 @@
+{
+  "appId": "io.github.igakojp.vortuber",
+  "productName": "VorTuber",
+  "files": ["main.js", "updater.js", "icon.png", "package.json"],
+  "extraResources": [{ "from": "vortuber", "to": "vortuber" }, { "from": "keys", "to": "keys" }],
+  "electronLanguages": ["en-US"],
+  "publish": null,
+  "toolsets": { "appimage": "1.0.3" },
+  "linux": {
+    "target": [{ "target": "AppImage", "arch": ["x64"] }],
+    "artifactName": "VorTuber-Linux.${ext}",
+    "executableName": "vortuber",
+    "icon": "icon.png",
+    "category": "AudioVideo",
+    "synopsis": "Move a Vortex avatar with your webcam"
+  }
+}

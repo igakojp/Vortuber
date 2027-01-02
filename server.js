@@ -3,10 +3,10 @@
 //  - Forwards /vortex/... to https://playvortex.io/... (Vortex sends no CORS headers, so the browser can't fetch it directly)
 //  - Downloads the MediaPipe tracking models once and serves them from ./cache (/mp/...)
 //  - Relays live tracking data from the control page to every OBS overlay over a WebSocket at /ws
-//  - Reads the keys and the mouse for the avatar's keyboard and the shortcuts while those are used (keys.ps1, or desktop/keys.c on a Mac)
+//  - Reads the keys and the mouse for the avatar's keyboard and the shortcuts while those are used (keys.ps1, desktop/keys.c on a Mac and desktop/keys-linux.c on Linux)
 //  - Saves the recordings that the control page makes
 //  - Reads where the VR headset, controllers and trackers are while a control page uses VR (vr.ps1).
-//    There is no SteamVR for Macs, so there the headset's own browser sends it (public/headset.html)
+//    On a Mac and on Linux the headset's own browser sends it (public/headset.html)
 'use strict';
 const http = require('http');
 const https = require('https');
@@ -18,6 +18,7 @@ const { spawn, execFile } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 7420;
 const MAC = process.platform === 'darwin';
+const LINUX = process.platform === 'linux';
 const PUBLIC = path.join(__dirname, 'public');
 const FILES = process.env.VORTUBER_FILES || __dirname; // where downloads are kept
 const CONTROL = path.join(PUBLIC, 'index.html');
@@ -187,8 +188,9 @@ async function record(req, res, what, at) {
       fs.mkdirSync(VIDEOS, { recursive: true });
       const name = path.basename(u8(await readAll(req)));
       const file = path.join(VIDEOS, name);
+      if (LINUX) spawn('xdg-open', [VIDEOS], { stdio: 'ignore', env: { ...process.env, LD_LIBRARY_PATH: undefined } }).on('error', () => {});
       // Explorer wants its quotes exactly like this.
-      if (MAC) spawn('open', name && fs.existsSync(file) ? ['-R', file] : [VIDEOS]).on('error', () => {});
+      else if (MAC) spawn('open', name && fs.existsSync(file) ? ['-R', file] : [VIDEOS]).on('error', () => {});
       else if (name && fs.existsSync(file)) spawn('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true }).on('error', () => {});
       else spawn('explorer.exe', [VIDEOS]).on('error', () => {});
       return send(res, 200, 'text/plain', 'ok');
@@ -323,13 +325,15 @@ function readLine(line) {
 // The mouse is only read while a page shows it.
 function askMouse() { if (reader) reader.stdin.write(`mouse ${someUser((u) => u.on && u.mouse) ? 1 : 0}\n`); }
 
-const KEY_READER = process.env.VORTUBER_KEYS; // on a Mac it's a program inside the app
+const KEY_READER = process.env.VORTUBER_KEYS; // on a Mac and on Linux it's a program inside the app
+const NOT_ALLOWED = MAC ? 'Allow VorTuber in System Settings, under Privacy & Security, Input Monitoring. If it is already on there, restart VorTuber.'
+  : 'Your desktop uses Wayland, which hides the keys from VorTuber. Open a terminal, type: sudo usermod -aG input $USER and restart the PC. Or pick X11 or Xorg where you log in.';
 function startKeys(again = false) {
   if (reader) return;
   clearTimeout(keysAgain);
-  if (MAC ? !KEY_READER : process.platform !== 'win32') return setKeyStatus('error', "The keyboard doesn't work on this computer.");
+  if (MAC || LINUX ? !KEY_READER : process.platform !== 'win32') return setKeyStatus('error', "The keyboard doesn't work on this computer.");
   if (!again) setKeyStatus('starting');
-  const run = MAC ? spawn(KEY_READER, again ? ['--again'] : [], { stdio: ['pipe', 'pipe', 'pipe'] })
+  const run = MAC || LINUX ? spawn(KEY_READER, again ? ['--again'] : [], { stdio: ['pipe', 'pipe', 'pipe'] })
     : spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'keys.ps1'), String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   reader = run;
   const startedAt = Date.now();
@@ -349,8 +353,8 @@ function startKeys(again = false) {
     reader = null;
     heldKeys.clear();
     releaseKeys();
-    if (MAC && code === 3) {
-      setKeyStatus('error', 'Allow VorTuber in System Settings, under Privacy & Security, Input Monitoring. If it is already on there, restart VorTuber.');
+    if ((MAC || LINUX) && code === 3) {
+      setKeyStatus('error', NOT_ALLOWED);
       keysAgain = setTimeout(() => { if (keyUsers.size) startKeys(true); }, 3000);
       return;
     }
@@ -466,10 +470,10 @@ function vrRequest(socket, m) {
   if (vrReader) setVrStatus(vrStatus.state, vrStatus.message); else startVr();
 }
 
-// ---------- VR on a Mac: the headset opens a page in its own browser, which sends where it and the hands are ----------
+// ---------- VR on a Mac and on Linux: the headset opens a page in its own browser, which sends where it and the hands are ----------
 // Browsers only share that over https, so there is a second server with a certificate it makes itself. It only runs
 // while VR is on, only has that one page, and only answers to an address with the right code.
-const HEADSET_PAGE = MAC || !!process.env.VORTUBER_HEADSET; // the second one is for trying things out
+const HEADSET_PAGE = MAC || LINUX || !!process.env.VORTUBER_HEADSET; // the second one is for trying things out
 const HEADSET_PORT = PORT + 1;
 const HEADSET_FILES = path.join(FILES, 'headset');
 
@@ -492,8 +496,8 @@ async function headsetFiles() {
   if (old()) {
     fs.mkdirSync(HEADSET_FILES, { recursive: true, mode: 0o700 });
     fs.writeFileSync(at('cert.conf'), CERTIFICATE);
-    await new Promise((ok, no) => execFile('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '800', '-config', at('cert.conf'), '-keyout', at('key.pem'), '-out', at('cert.pem')],
-      { timeout: 20000 }, (err) => (err ? no(new Error("the certificate couldn't be made")) : ok())));
+    await new Promise((ok, no) => execFile(MAC ? '/usr/bin/openssl' : 'openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '800', '-config', at('cert.conf'), '-keyout', at('key.pem'), '-out', at('cert.pem')],
+      { timeout: 20000, env: { ...process.env, LD_LIBRARY_PATH: undefined } }, (err) => (err ? no(new Error(err.code === 'ENOENT' ? 'install openssl first' : "the certificate couldn't be made")) : ok())));
     fs.chmodSync(at('key.pem'), 0o600);
   }
   let code = '';
@@ -502,9 +506,9 @@ async function headsetFiles() {
   return { key: fs.readFileSync(at('key.pem')), cert: fs.readFileSync(at('cert.pem')), code };
 }
 
-// This Mac's address on the Wi-Fi or the cable.
+// This computer's address on the Wi-Fi or the cable, and not one of a virtual network.
 function ownAddress() {
-  const all = Object.entries(os.networkInterfaces()).filter(([name]) => !MAC || name.startsWith('en')).sort(([a], [b]) => (a < b ? -1 : 1))
+  const all = Object.entries(os.networkInterfaces()).filter(([name]) => (MAC ? name.startsWith('en') : !LINUX || /^(en|eth|wl)/.test(name))).sort(([a], [b]) => (a < b ? -1 : 1))
     .flatMap(([, list]) => list).filter((n) => n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.'));
   return (all.find((n) => /^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(n.address)) || all[0])?.address || '';
 }

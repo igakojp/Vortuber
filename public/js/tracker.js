@@ -154,6 +154,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
   let picNo = 0;
   let handNews = null;
   let faceNews = null;
+  let handsAt = 0; // when there was a hand in the picture
   let handFor = [null, null]; // the hand on each arm: [screen-left, screen-right]
   const predictor = createPredictor();
   const wristsAt = new Map(); // body points of recent pictures, to compare a hand with the same picture
@@ -228,7 +229,10 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
     lastT = now;
     const id = ++picNo;
     const aspect = video.videoWidth / video.videoHeight;
-    const doHands = hand && settings.arms && !hand.busy;
+    // Hands that are out of the picture, such as on the keyboard, don't come back from one picture to the next:
+    // look for them now and then, and right away when the body model sees a wrist.
+    const handsGone = id > 90 && now - handsAt > 1500 && id % 5 !== 0;
+    const doHands = hand && settings.arms && !hand.busy && !handsGone;
     const doFace = faceLm && settings.face && !faceLm.busy;
     const lane = pose;
     lane.busy = true; // taken from here on, also while the picture is being copied
@@ -237,7 +241,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       picture = await createImageBitmap(video);
       [forHands, forFace] = await Promise.all([doHands && createImageBitmap(picture), doFace && createImageBitmap(picture)]);
     } catch { lane.busy = false; return lastResult; } // the picture was not ready
-    if (forHands) hand.run(forHands, id, now).then((r) => { if (r.result) handNews = { id, t: now, ...r.result }; });
+    if (forHands) hand.run(forHands, id, now).then((r) => { if (r.result) { handNews = { id, t: now, ...r.result }; if (r.result.img.length) handsAt = now; } });
     if (forFace) faceLm.run(forFace, id, now).then((r) => { if (r.result) faceNews = { t: now, face: r.result.face }; });
     const pr = await lane.run(picture, id, now);
     checkSpeed();
@@ -251,6 +255,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
       return null;
     }
     lastSeen = now;
+    if ([L.wrist, R.wrist].some((i) => (img[i].visibility ?? 1) > 0.3 && img[i].x > -0.02 && img[i].x < 1.02 && img[i].y < 1.02)) handsAt = now;
     fixMixup(img, world, now);
     predictor.clean(img, world, now, aspect, handNews && now - handNews.t < 120 ? handNews.img.map((h) => [h[0].x, h[0].y]) : []);
     wristsAt.set(id, img);

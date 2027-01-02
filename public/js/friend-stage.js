@@ -4,7 +4,7 @@ import { createStage } from './avatar.js';
 // how: for createStage. onProblem gets a text, or '' when it is fine.
 function createFriendStage(canvas, how, onProblem = () => {}) {
   let stage = null; // made when a friend is there for the first time
-  let shown = false, sharp = 0, view = {};
+  let shown = false, awake = true, sharp = 0, view = {};
   let clockBy = 0, fps = 0; let home = null; // the framing and zoom of your friend, see avatar.js
   let user = null, worn = '', config = '', smoothing = 0.24, wild = 1, glitch = null, glitchKey = '', lastPose = 0, talkTimer = 0, again = 0;
 
@@ -31,7 +31,7 @@ function createFriendStage(canvas, how, onProblem = () => {}) {
       canvas.style.visibility = on ? 'visible' : 'hidden';
       if (on && !stage) { stage = createStage(canvas, how); stage.setSharp(sharp); stage.setView({ ...view, smoothing, home }); stage.setClock(clockBy); if (fps) stage.setMaxFps(fps); }
       if (!stage) return;
-      stage.setRunning(on);
+      stage.setRunning(on && awake);
       if (on) return;
       stage.setPose(null);
       stage.setTalking(false);
@@ -46,6 +46,7 @@ function createFriendStage(canvas, how, onProblem = () => {}) {
     },
     setView(v) { view = v; if (stage) stage.setView({ ...v, smoothing, home }); },
     setMaxFps(n) { fps = n; if (stage) stage.setMaxFps(n); },
+    setAwake(on) { awake = on; if (stage) stage.setRunning(shown && on); },
     setSharp(lines) { sharp = lines; if (stage) stage.setSharp(lines); },
     handle(m) {
       if (!shown) return;
@@ -91,7 +92,7 @@ function createFriendStage(canvas, how, onProblem = () => {}) {
 export function createFriendStages(before, how, onProblem = () => {}) {
   const used = new Map(); // id of the person -> stage
   const free = [];
-  let sharp = 0;
+  let sharp = 0, awake = true;
   function make() {
     const canvas = document.createElement('canvas');
     canvas.className = 'friend';
@@ -107,7 +108,7 @@ export function createFriendStages(before, how, onProblem = () => {}) {
       for (const [id, s] of used) if (!ids.has(id)) { s.stage.show(false); s.who = null; used.delete(id); free.push(s); }
       for (const [id, view] of views) {
         let s = used.get(id);
-        if (!s) { s = free.pop() || make(); s.who = id; used.set(id, s); s.stage.setSharp(sharp); }
+        if (!s) { s = free.pop() || make(); s.who = id; used.set(id, s); s.stage.setSharp(sharp); s.stage.setAwake(awake); }
         s.stage.setView(view);
         s.stage.show(true);
         s.stage.setMaxFps(how.maxFps ? (views.length < 3 ? 60 : how.maxFps) : views.length > 5 ? 30 : 0);
@@ -115,6 +116,7 @@ export function createFriendStages(before, how, onProblem = () => {}) {
     },
     handle(id, m) { used.get(id)?.stage.handle(m); },
     setSharp(lines) { sharp = lines; for (const s of used.values()) s.stage.setSharp(lines); },
+    setAwake(on) { awake = on; for (const s of used.values()) s.stage.setAwake(on); }, // false: nobody can see them, so don't draw
   };
 }
 

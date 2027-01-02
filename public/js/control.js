@@ -60,6 +60,10 @@ function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch 
 
 const stage = createStage($('stage'), { transparent: true, maxFps: 30 });
 let friends = null; // the other players' avatars
+// The app says when its window is closed, hidden or minimized. Nothing is drawn here then, but tracking goes on.
+let inSight = true;
+function drawOrNot() { stage.setRunning(inSight || !!recorder); friends?.setAwake(inSight); }
+window.setInSight = (on) => { inSight = on; drawOrNot(); };
 const link = createLink((m) => {
   friends?.mine(m);
   if (m.type === 'key') stage.pressKey(m.code, m.down);
@@ -611,9 +615,9 @@ async function openCamera(run) {
     return s;
   }
 }
-// The app always allows them, so only Windows or macOS can say no.
-const MAC = /Mac/.test(navigator.platform);
-const blocked = (what) => `${MAC ? 'macOS' : 'Windows'} blocks the ${what}. Allow it in ${MAC ? 'System' : 'Windows'} Settings, under Privacy & ${MAC ? 'Security' : 'security'}, ${what === 'camera' ? 'Camera' : 'Microphone'}.`;
+// The app always allows them, so only the system can say no.
+const MAC = /Mac/.test(navigator.platform), LINUX = /Linux/.test(navigator.platform);
+const blocked = (what) => LINUX ? `Your system blocks the ${what}. Look for it in the privacy settings.` : `${MAC ? 'macOS' : 'Windows'} blocks the ${what}. Allow it in ${MAC ? 'System' : 'Windows'} Settings, under Privacy & ${MAC ? 'Security' : 'security'}, ${what === 'camera' ? 'Camera' : 'Microphone'}.`;
 const CAMERA_ERRORS = {
   NotAllowedError: blocked('camera'),
   NotReadableError: 'That webcam is busy. Close other apps that use it, or pick another one in Setup.',
@@ -711,20 +715,24 @@ function watchFrames() {
 let frames = 0;
 let fpsAt = performance.now();
 let lastSent = 0;
+let triedAt = 0, seenAt = 0;
 async function tick() {
   if (!running || !newFrame || !tracker.ready()) return;
   newFrame = false;
+  if (performance.now() - seenAt > 3000 && performance.now() - triedAt < 110) return; // nobody is there: look now and then
+  triedAt = performance.now();
   const run = camRun;
   const r = await tracker.detect(video);
   if (run !== camRun || !running) return; // stopped meanwhile
   const pose = r ? r.pose : null;
   if (!vrLive) stage.setPose(pose);
   const now = performance.now();
+  if (pose) seenAt = now;
   if (!vrLive && now - lastSent > 14) {
     lastSent = now;
     link.send({ type: 'pose', pose: pose && { body: pose.body, head: pose.head, arms: pose.arms, legs: pose.legs } });
   }
-  drawSkeleton(r);
+  if (inSight) drawSkeleton(r);
   frames++;
   if (now - fpsAt > 1000) {
     const fps = Math.round((frames * 1000) / (now - fpsAt));
@@ -786,9 +794,9 @@ let vrAt = 0; // when the last places came in
 let vrSentAt = 0;
 let vrState = 'off';
 const VR_STATES = { starting: 'Starting…', none: 'No SteamVR', waiting: 'Waiting', page: 'Waiting', headset: 'No headset', error: 'Problem' };
-let vrAddress = ''; // on a Mac: what to open in the headset
+let vrAddress = ''; // on a Mac and on Linux: what to open in the headset
 const VR_NOTES = {
-  get page() { return vrAddress ? `Connect your headset to the same Wi-Fi as this Mac, open ${vrAddress} in its browser and click Start. It warns about the address the first time: click Advanced, then continue.` : 'Connect this Mac and your headset to the same Wi-Fi.'; },
+  get page() { return vrAddress ? `Connect your headset to the same Wi-Fi as this ${MAC ? 'Mac' : 'PC'}, open ${vrAddress} in its browser and click Start. It warns about the address the first time: click Advanced, then continue.` : `Connect this ${MAC ? 'Mac' : 'PC'} and your headset to the same Wi-Fi.`; },
   none: "SteamVR isn't installed on this PC. Get it for free on Steam, then connect your headset.",
   waiting: 'Start SteamVR and put your headset on.',
   headset: "SteamVR can't find your headset. Check that it's connected and turned on.",
@@ -1028,6 +1036,7 @@ function beginRecording() {
     recSay(`Couldn't start recording: ${e.message}.`, true);
     return;
   }
+  drawOrNot();
   clearInterval(recTimer);
   recTimer = setInterval(() => {
     showRecorder();
@@ -1043,6 +1052,7 @@ function endRecording(problem = '') {
   recEnding = run.stop().then((name) => {
     recName = name || '';
     recEnding = null;
+    drawOrNot();
     recSay(problem || (name ? `Saved as ${name}.` : 'Nothing was recorded.'), !!problem || !name);
     showRecorder();
   });

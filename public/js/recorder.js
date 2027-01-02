@@ -80,7 +80,7 @@ export function startRecording({ stage, canvas, size, voice, onProblem }) {
   if (voice) {
     const lost = () => { if (!over) onProblem('The microphone was disconnected. The recording goes on without your voice.', false); };
     endVoice = recordVoice({ ...voice, clock, onSound: (bytes, at) => worker.postMessage({ type: 'sound', bytes, at }, [bytes.buffer]), onEnd: lost })
-      .catch((e) => { onProblem(`Recording without your voice: ${e.name === 'NotAllowedError' ? `${/Mac/.test(navigator.platform) ? 'macOS' : 'Windows'} blocks the microphone` : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? "the microphone isn't connected" : e.message}.`, false); return null; });
+      .catch((e) => { onProblem(`Recording without your voice: ${e.name === 'NotAllowedError' ? `${/Mac/.test(navigator.platform) ? 'macOS' : /Linux/.test(navigator.platform) ? 'your system' : 'Windows'} blocks the microphone` : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? "the microphone isn't connected" : e.message}.`, false); return null; });
   }
 
   return {

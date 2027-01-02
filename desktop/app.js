@@ -1,7 +1,7 @@
 // The desktop app: runs server.js, shows the control page in a window, and stays in the tray when that is closed.
 // main.js starts it. This file is part of the updates.
 'use strict';
-const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, net, shell, session, systemPreferences, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, nativeImage, net, shell, session, systemPreferences, utilityProcess } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -11,6 +11,7 @@ const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 
 const MAC = process.platform === 'darwin';
+const LINUX = process.platform === 'linux';
 const NAME = 'VorTuber'; // in the title of the window and next to the clock. The name in Windows itself is productName in package.json.
 const PORT = Number(process.env.PORT) || 7420;
 const PAGE = `http://localhost:${PORT}`;
@@ -19,7 +20,7 @@ const KEY = crypto.randomBytes(24).toString('hex'); // the server only gives the
 // Resolves once the server is up.
 function runServer(dir, data, onStop) {
   return new Promise((resolve, reject) => {
-    const server = utilityProcess.fork(path.join(dir, 'server.js'), [], { stdio: 'pipe', serviceName: 'VorTuber server', env: { ...process.env, PORT: String(PORT), VORTUBER_FILES: data, VORTUBER_KEY: KEY, VORTUBER_VIDEOS: process.env.VORTUBER_VIDEOS || path.join(app.getPath('videos'), NAME), ...(MAC && { VORTUBER_KEYS: path.join(process.resourcesPath, 'keys') }) } });
+    const server = utilityProcess.fork(path.join(dir, 'server.js'), [], { stdio: 'pipe', serviceName: 'VorTuber server', env: { ...process.env, PORT: String(PORT), VORTUBER_FILES: data, VORTUBER_KEY: KEY, VORTUBER_VIDEOS: process.env.VORTUBER_VIDEOS || path.join(app.getPath('videos'), NAME), ...((MAC || LINUX) && { VORTUBER_KEYS: path.join(process.resourcesPath, 'keys') }) } });
     let up = false;
     let problem = '';
     const timer = setTimeout(() => { reject(new Error('The server took too long to start.')); server.kill(); }, 20000);
@@ -46,13 +47,14 @@ const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8
 // ---------- The .exe itself ----------
 // Most of VorTuber updates as single files. What is inside the .exe (its name, icon, main.js, Electron) comes as a new
 // installer from the latest release. Opening VorTuber downloads and installs it, but only when there is a newer one.
-// The Mac app comes as a .zip from its own release, and takes the place of the old one.
-const RELEASE = `https://github.com/igakojp/Vortuber/releases/${MAC ? 'download/mac' : 'latest/download'}`;
-const PACKAGE = MAC ? 'VorTuber-Mac.zip' : 'VorTuber-Setup.exe';
-const SETUP = MAC ? 'setup.zip' : 'setup.exe';
+// The Mac and Linux apps come from their own releases, as a .zip and an .AppImage, and take the place of the old one.
+const RELEASE = `https://github.com/igakojp/Vortuber/releases/${MAC ? 'download/mac' : LINUX ? 'download/linux' : 'latest/download'}`;
+const PACKAGE = MAC ? 'VorTuber-Mac.zip' : LINUX ? 'VorTuber-Linux.AppImage' : 'VorTuber-Setup.exe';
+const SETUP = MAC ? 'setup.zip' : LINUX ? 'setup.AppImage' : 'setup.exe';
 const builtAt = () => readJson(path.join(process.resourcesPath, 'vortuber', 'build.json')).built || 0;
 const macApp = () => path.resolve(process.resourcesPath, '..', '..'); // VorTuber.app
-const canReplace = () => app.isPackaged && !process.env.VORTUBER_DATA && (!MAC || canMove(macApp())); // not while trying things out
+const appImage = () => process.env.APPIMAGE || ''; // the file on Linux that was opened
+const canReplace = () => app.isPackaged && !process.env.VORTUBER_DATA && (!MAC || canMove(macApp())) && (!LINUX || (!!appImage() && canMove(appImage()))); // not while trying things out
 // Not when it was opened from the .dmg, or from a place macOS made up because it wasn't moved to Applications yet.
 function canMove(bundle) {
   if (bundle.startsWith('/Volumes/') || bundle.includes('/AppTranslocation/')) return false;
@@ -110,6 +112,33 @@ async function unpackMac(zip, folder) {
 const SWAP = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; rm -rf "$4"; if mv "$2" "$4"; then mv "$3" "$2" && rm -rf "$4" || { rm -rf "$2"; mv "$4" "$2"; }; fi; exec "$5" "$2"';
 const swapMac = (bundle, fresh, pid = process.pid, open = '/usr/bin/open') => ['/bin/sh', ['-c', SWAP, 'sh', String(pid), bundle, fresh, path.join(path.dirname(fresh), 'old.app'), open]];
 
+// Without the folders of this app, which are gone by the time another program looks there.
+function cleanEnv() {
+  const env = { ...process.env };
+  for (const name of ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD', 'LD_LIBRARY_PATH', 'GSETTINGS_SCHEMA_DIR']) delete env[name];
+  for (const name of ['PATH', 'XDG_DATA_DIRS']) if (env[name] && process.env.APPDIR) env[name] = env[name].split(':').filter((p) => p && !p.startsWith(process.env.APPDIR)).join(':');
+  return env;
+}
+// Waits until this app is closed and opens the .AppImage again, with a new one in its place if there is one.
+const SWAP_LINUX = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; if [ -n "$3" ]; then cp "$3" "$2.new" && chmod +x "$2.new" && mv -f "$2.new" "$2" || rm -f "$2.new"; fi; exec "$2"';
+const swapLinux = (file, fresh = '', pid = process.pid) => ['/bin/sh', ['-c', SWAP_LINUX, 'sh', String(pid), file, fresh]];
+
+// Puts VorTuber in the menu with the other programs. An .AppImage is only a file, so nothing else does that.
+function addToMenu(data, icon) {
+  const file = appImage();
+  if (!LINUX || !file || process.env.VORTUBER_DATA) return;
+  try {
+    const picture = path.join(data, 'icon.png');
+    fs.copyFileSync(icon, picture);
+    const exec = `"${file.replace(/(["`$\\])/g, '\\$1').replaceAll('\\', '\\\\').replaceAll('%', '%%')}"`;
+    const text = `[Desktop Entry]\nType=Application\nName=${NAME}\nComment=Move a Vortex avatar with your webcam\nExec=${exec}\nTryExec=${file.replaceAll('\\', '\\\\')}\nIcon=${picture}\nCategories=AudioVideo;\nTerminal=false\nActions=quit;\n\n[Desktop Action quit]\nName=Quit\nExec=${exec} --quit\n`;
+    const entry = path.join(process.env.XDG_DATA_HOME || path.join(app.getPath('home'), '.local', 'share'), 'applications', 'vortuber.desktop');
+    if (fs.existsSync(entry) && fs.readFileSync(entry, 'utf8') === text) return;
+    fs.mkdirSync(path.dirname(entry), { recursive: true });
+    fs.writeFileSync(entry, text);
+  } catch { /* it works without */ }
+}
+
 // Runs the installer that is ready, which opens VorTuber again when it's done. An installer gets two tries.
 async function install(data) {
   if (!canReplace()) return false;
@@ -120,9 +149,9 @@ async function install(data) {
     if (!(ready.built > builtAt()) || await hashOf(setup) !== ready.sha256) { fs.rmSync(folder, { recursive: true, force: true }); return false; }
     if (ready.tries >= 2) return false;
     fs.writeFileSync(path.join(folder, 'ready.json'), JSON.stringify({ ...ready, tries: ready.tries + 1 }));
-    const [program, words] = MAC ? swapMac(macApp(), await unpackMac(setup, folder)) : [setup, ['--updated', '--force-run']];
+    const [program, words] = MAC ? swapMac(macApp(), await unpackMac(setup, folder)) : LINUX ? swapLinux(appImage(), setup) : [setup, ['--updated', '--force-run']];
     await new Promise((ok, no) => {
-      const run = spawn(program, words, { detached: true, stdio: 'ignore' });
+      const run = spawn(program, words, { detached: true, stdio: 'ignore', ...(LINUX && { env: cleanEnv() }) });
       run.once('spawn', () => { run.unref(); ok(); });
       run.once('error', no);
     });
@@ -138,6 +167,7 @@ async function moveToApplications() {
 }
 
 async function start({ dir, data, newest = askGitHub }) {
+  if (LINUX && process.argv.includes('--quit')) { app.exit(0); return new Promise(() => {}); } // from the menu, while it isn't open
   if (await moveToApplications()) return new Promise(() => {}); // it opens again from there
   // main.js still shows its little window here, so the progress goes there.
   const box = BrowserWindow.getAllWindows()[0];
@@ -191,7 +221,11 @@ async function start({ dir, data, newest = askGitHub }) {
   win.webContents.on('render-process-gone', () => { if (!quitting) win.webContents.reload(); });
 
   const show = () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (Date.now() - checkedAt > 30000) check(); };
-  const restart = () => { app.relaunch(); app.quit(); };
+  const restart = () => {
+    // An .AppImage is unpacked somewhere else every time, so the file itself has to be opened again.
+    if (LINUX && appImage()) { const [program, words] = swapLinux(appImage()); spawn(program, words, { detached: true, stdio: 'ignore', env: cleanEnv() }).unref(); } else app.relaunch();
+    app.quit();
+  };
   // VorTuber.exe was opened while it already runs, often only in the tray. That gets a new version too, unless the
   // camera, the mic or a VR headset is on: then you may be live, so it only tells you about it.
   const openAgain = async () => {
@@ -230,7 +264,8 @@ async function start({ dir, data, newest = askGitHub }) {
     if (quitting) return;
     e.preventDefault();
     win.hide();
-    if (!told && !MAC) tray.displayBalloon({ title: `${NAME} is still running`, content: 'Your camera and mic stay on if you turned them on. Right-click this icon to quit.', icon });
+    if (!told && LINUX) new Notification({ title: `${NAME} is still running`, body: 'Your camera and mic stay on if you turned them on. Open it again to see the window. To quit, right-click its icon.', icon }).show();
+    else if (!told && !MAC) tray.displayBalloon({ title: `${NAME} is still running`, content: 'Your camera and mic stay on if you turned them on. Right-click this icon to quit.', icon });
     told = true;
   });
   app.on('will-quit', () => tray.destroy());
@@ -263,14 +298,19 @@ async function start({ dir, data, newest = askGitHub }) {
       tell(isNew ? 'new' : 'same');
     } catch { if (news.state !== 'new') tell('failed'); }
   }
-  win.webContents.on('did-finish-load', () => tell(news.state));
+  // While nobody can see the window, the page doesn't draw the avatar, which saves a lot of power.
+  const tellSight = () => { if (!win.isDestroyed()) win.webContents.executeJavaScript(`window.setInSight?.(${win.isVisible() && !win.isMinimized()})`).catch(() => {}); };
+  for (const change of ['show', 'hide', 'minimize', 'restore']) win.on(change, tellSight);
+  win.webContents.on('did-finish-load', () => { tell(news.state); tellSight(); });
   setInterval(check, 10 * 60000);
 
   // A reload while the page is still opening is fine.
   await win.loadURL(`${PAGE}/`).catch((err) => { if (err.code !== 'ERR_ABORTED') throw err; });
   show();
   app.on('activate', show); // a click on it in the Dock
+  if (LINUX) app.on('second-instance', (e, words) => { if (words.includes('--quit')) app.quit(); }); // not every desktop shows the tray
+  addToMenu(data, path.join(dir, 'desktop', 'icon.png'));
   return { show: openAgain, win };
 }
 
-module.exports = { start, unpackMac, swapMac };
+module.exports = { start, unpackMac, swapMac, swapLinux };

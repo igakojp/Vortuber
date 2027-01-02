@@ -278,5 +278,5 @@ export function createFriends({ S, save, tell, getConfig, getView, onPlace, obsU
   const again = sessionStorage.getItem('group') || (S.groupAuto && S.groupLast);
   const g = again && S.groups.find((x) => x.code === again);
   if (g) setTimeout(() => { if (S.groupWarned === WARNING) enter(g); else warn('I understand, join', () => enter(g)); });
-  return { mine, place, myView };
+  return { mine, place, myView, setAwake: stages.setAwake };
 }
