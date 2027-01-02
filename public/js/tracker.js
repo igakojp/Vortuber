@@ -120,7 +120,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
     changing = false;
   }
 
-  const settings = { mirror: true, reach: 1.0, follow: 0.6, body: 1, legs: true, twist: false, depth: 1.0, smoothing: 0.5, hands: !!hand, face: !!faceLm };
+  const settings = { mirror: true, reach: 1.0, follow: 0.6, body: 1, legs: true, twist: false, depth: 1.0, smoothing: 0.5, arms: true, face: !!faceLm };
   const calib = loadCalib();
   const filters = new Map();
   const armState = [0, 1].map(() => ({ on: false, seen: 0, last: null, side: [0, 0, 1], hw: null, pw: null, noise: 0, hold: false, leftAt: 0, pin: 0, handAt: -1e9, raw: null, rawT: 0, d: [0, 1, 0], gap: null, hidden: false, awayAt: 0, out: false, aside: false }));
@@ -198,7 +198,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
     lastT = now;
     const id = ++picNo;
     const aspect = video.videoWidth / video.videoHeight;
-    const doHands = hand && settings.hands && !hand.busy;
+    const doHands = hand && settings.arms && !hand.busy;
     const doFace = faceLm && settings.face && !faceLm.busy;
     const lane = pose;
     lane.busy = true; // taken from here on, also while the picture is being copied
@@ -406,7 +406,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
         st.handAt = t;
       });
     }
-    if (!handNews || !settings.hands || t - handNews.t > 400) handFor = [null, null];
+    if (!handNews || !settings.arms || t - handNews.t > 400) handFor = [null, null];
     const drawnHands = [];
     // 1 when the wrists are close together, 0 when well apart. Close hands get steadier filtering.
     const wristGap = Math.hypot(...[0, 1].map((j) => toPic(img[L.wrist])[j] - toPic(img[R.wrist])[j])) / scaleImg;
@@ -463,6 +463,10 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
     function solveArm(s, i) {
       const h = handFor[i];
       const st = armState[i];
+      if (!settings.arms) { // only the head and the body follow the camera
+        Object.assign(st, { on: false, hidden: false, out: false, hold: false, gap: null });
+        return { on: false };
+      }
       const need = st.on ? 0.2 : 0.35; // easier to keep an arm than to pick it up, so it doesn't flicker
       const wristOk = vis(s.wrist) > need && img[s.wrist].y < 1.05;
       const elbowOk = vis(s.elbow) > need && img[s.elbow].y < 1.05;
@@ -586,6 +590,7 @@ export async function createTracker({ quality = 'auto', hands = true, face = tru
     const [a0, a1] = lines;
     const closing = a0 && a1 ? a0.d[0] - a1.d[0] : 0;
     // Touching hands wobble past each other a little; only a clear distance counts as crossed.
+    if (!settings.arms) crossed = false;
     if (a0 && a1) crossed = a1.x - a0.x < (crossed ? 0 : -0.25);
     if (closing > 0.1 && !crossed) {
       const meet = Math.max(0, a1.x - a0.x) / closing;

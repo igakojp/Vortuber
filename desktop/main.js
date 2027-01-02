@@ -1,5 +1,5 @@
 // VorTuber.exe starts here. It gets the newest version from GitHub, then starts that version's desktop/app.js.
-// Only this file, updater.js and package.json are fixed inside the .exe. Everything else updates by itself.
+// This file, updater.js, package.json and Electron are inside the .exe. app.js gets a new .exe when they change.
 'use strict';
 const { app, BrowserWindow, dialog, net } = require('electron');
 const fs = require('fs');
@@ -14,6 +14,7 @@ const SOURCE = {
   branch: 'main',
 };
 
+app.setPath('userData', path.join(app.getPath('appData'), 'VorTuber')); // stays the same when the app gets another name
 if (process.env.VORTUBER_DATA) app.setPath('userData', path.resolve(process.env.VORTUBER_DATA)); // for trying things out
 
 // Keep tracking at full speed while the window is hidden, covered or minimized.
@@ -32,8 +33,8 @@ else {
 }
 
 function splash() {
-  const win = new BrowserWindow({ width: 320, height: 120, frame: false, resizable: false, show: false, backgroundColor: '#1f2022', title: 'VorTuber', icon: path.join(__dirname, 'icon.png') });
-  const page = '<body style="margin:0;height:100vh;display:grid;place-content:center;text-align:center;font:15px Segoe UI;color:#f1f1f0;user-select:none"><b style="font-size:20px">VorTuber</b><span id="t" style="margin-top:6px;color:#a7a9ad">Starting…</span>';
+  const win = new BrowserWindow({ width: 320, height: 120, frame: false, resizable: false, show: false, backgroundColor: '#1f2022', title: app.getName(), icon: path.join(__dirname, 'icon.png') });
+  const page = '<body style="margin:0;height:100vh;display:grid;place-content:center;text-align:center;font:15px Segoe UI;color:#f1f1f0;user-select:none"><b style="font-size:20px">' + app.getName() + '</b><span id="t" style="margin-top:6px;color:#a7a9ad">Starting…</span>';
   const loaded = win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`).then(() => { if (!win.isDestroyed()) win.show(); }).catch(() => {});
   return {
     say(text) { loaded.then(() => { if (!win.isDestroyed()) win.webContents.executeJavaScript(`document.getElementById('t').textContent = ${JSON.stringify(text)}`).catch(() => {}); }); },

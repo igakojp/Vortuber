@@ -10,7 +10,7 @@ import { createExpressions } from './expressions.js';
 const $ = (id) => document.getElementById(id);
 const STORE = 'vortuber:settings';
 const defaults = {
-  userId: 1, cameraId: '', mirror: true, model: 'auto', trackHands: true, trackFace: true,
+  userId: 1, cameraId: '', mirror: true, model: 'auto', trackArms: true,
   reach: 1, depth: 1, follow: 0.6, bodyMove: 1, legs: true, smoothing: 0.4, twist: false,
   framing: 'full', zoom: 1, lift: 0,
   keys: false, keySize: 1, keySide: 0, keyHeight: 0, keyHide: false, keyTurned: false,
@@ -38,6 +38,8 @@ if (stored.keyCaps && !stored.keySides) S.keySides = S.keyEnter = S.keyCaps; // 
 if (!S.v2) { S.model = 'heavy'; S.v2 = true; } // upgrade older saved settings to the best model
 if (!S.v4) { if (S.model === 'heavy') S.model = 'auto'; S.v4 = true; } // Automatic starts at the best one
 if (!S.v3) { S.twist = false; S.v3 = true; } // arms follow the arm line now, so the wrist twist starts off
+delete S.trackHands; // became trackArms
+delete S.trackFace;
 if (S.keyRainbow) S.keyEffect = 'rainbow'; // it used to be a tick box
 delete S.keyRainbow;
 if (S.keyEffect === 'off') { S.keyEffect = 'still'; S.keyLights = S.keyMouseLights = false; } // it used to be an effect
@@ -206,7 +208,9 @@ bindChoice('framing', applyView);
 bindCheck('autoStart', () => {});
 const restartCamera = () => { if (stream) startCamera(); };
 bindValue('model', restartCamera);
-for (const id of ['trackHands', 'trackFace']) bindCheck(id, restartCamera);
+const syncArms = () => { $('armRows').hidden = !S.trackArms; $('trackArmsNote').hidden = S.trackArms; };
+bindCheck('trackArms', () => { syncArms(); pushTracker(); });
+syncArms();
 
 // Scroll on the avatar to zoom, drag it to move it up or down.
 const clampTo = (id, v) => { const { min, max } = $(id); return Math.round(Math.min(max, Math.max(min, v)) * 100) / 100; };
@@ -403,12 +407,12 @@ $('settingsFile').addEventListener('change', async () => {
 });
 
 // ---------- Updates: the app says which version runs, and whether there is a newer one ----------
-window.showUpdate = ({ state, version }) => {
+window.showUpdate = ({ state, version, app }) => {
   $('updateMsg').hidden = state !== 'new';
   $('updateNow').hidden = state !== 'new';
   $('updateCheck').hidden = state === 'new';
   $('updateCheck').disabled = state === 'checking';
-  $('versionMsg').textContent = `Version ${version}. ${{ checking: 'Looking for a newer one…', new: 'There is a newer one.', same: 'This is the newest one.', failed: "Couldn't reach GitHub to look for a newer one." }[state]}`;
+  $('versionMsg').textContent = `Version ${app} (${version}). ${{ checking: 'Looking for a newer one…', new: 'There is a newer one.', same: 'This is the newest one.', failed: "Couldn't reach GitHub to look for a newer one." }[state]}`;
 };
 for (const id of ['updateNow', 'updateHere']) $(id).onclick = () => window.open('vortuber:update');
 $('updateCheck').onclick = () => window.open('vortuber:check');
@@ -525,11 +529,11 @@ async function startCamera() {
     $('camMsg').textContent = CAMERA_ERRORS[e.name] || `Camera error: ${e.message || e.name}`;
     return;
   }
-  const want = `${S.model}|${S.trackHands}|${S.trackFace}`;
+  const want = S.model;
   if (!tracker || trackerModel !== want) {
     try {
       const made = await createTracker({
-        quality: S.model, hands: S.trackHands, face: S.trackFace,
+        quality: S.model,
         onStatus: (m) => { if (m && run === camRun) $('camMsg').textContent = `${m} The first time takes a little longer.`; },
       });
       if (run !== camRun) { made.close(); return; }
@@ -553,7 +557,7 @@ async function startCamera() {
 
 function pushTracker() {
   if (!tracker) return;
-  Object.assign(tracker.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, smoothing: S.smoothing });
+  Object.assign(tracker.settings, { mirror: S.mirror, reach: S.reach, depth: S.depth, arms: S.trackArms, follow: S.follow, body: S.bodyMove, legs: S.legs, twist: S.twist, smoothing: S.smoothing });
 }
 
 // Track the newest webcam picture as soon as the last one is done, instead of waiting for the next.
@@ -633,12 +637,14 @@ function drawSkeleton(r) {
   const Y = (p) => p.y * c.height;
   ctx.lineWidth = Math.max(2, c.width / 220);
   ctx.strokeStyle = '#a77cf0';
+  const arm = (i) => i >= 13 && i <= 22; // from the elbows to the fingers
   for (const [a, b] of SKELETON) {
+    if (!S.trackArms && (arm(a) || arm(b))) continue;
     if ((lm[a].visibility ?? 1) < 0.4 || (lm[b].visibility ?? 1) < 0.4) continue;
     ctx.beginPath(); ctx.moveTo(X(lm[a]), Y(lm[a])); ctx.lineTo(X(lm[b]), Y(lm[b])); ctx.stroke();
   }
   ctx.fillStyle = '#3ccf8e';
-  for (const i of [15, 16]) {
+  for (const i of S.trackArms ? [15, 16] : []) {
     if ((lm[i].visibility ?? 1) < 0.5) continue;
     ctx.beginPath(); ctx.arc(X(lm[i]), Y(lm[i]), ctx.lineWidth * 2.5, 0, Math.PI * 2); ctx.fill();
   }

@@ -5,7 +5,11 @@ const { app, BrowserWindow, Menu, Tray, nativeImage, net, shell, session, utilit
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { Readable, Transform } = require('stream');
+const { pipeline } = require('stream/promises');
 
+const NAME = 'VorTuber'; // in the title of the window and next to the clock. The name in Windows itself is productName in package.json.
 const PORT = Number(process.env.PORT) || 7420;
 const PAGE = `http://localhost:${PORT}`;
 const KEY = crypto.randomBytes(24).toString('hex'); // the server only gives the control page to this app
@@ -37,7 +41,81 @@ async function askGitHub() {
 }
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
 
+// ---------- The .exe itself ----------
+// Most of VorTuber updates as single files. What is inside the .exe (its name, icon, main.js, Electron) comes as a new
+// installer from the latest release. Opening VorTuber downloads and installs it, but only when there is a newer one.
+const RELEASE = 'https://github.com/igakojp/Vortuber/releases/latest/download';
+const builtAt = () => readJson(path.join(process.resourcesPath, 'vortuber', 'build.json')).built || 0;
+const canReplace = () => app.isPackaged && !process.env.VORTUBER_DATA; // not while trying things out
+
+async function hashOf(file) {
+  const hash = crypto.createHash('sha256');
+  for await (const part of fs.createReadStream(file)) hash.update(part);
+  return hash.digest('hex');
+}
+
+let getting = null; // one download at a time
+let damaged = ''; // don't keep downloading an installer that isn't right
+
+// True once a newer installer is complete and ready to run.
+async function getInstaller(data, onProgress) {
+  if (!canReplace()) return false;
+  const r = await net.fetch(`${RELEASE}/app.json`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+  if (!r.ok) return false; // a release from before this existed
+  const { built, sha256 } = await r.json();
+  if (!Number.isFinite(built) || !/^[0-9a-f]{64}$/.test(sha256) || built <= builtAt() || sha256 === damaged) return false;
+  const folder = path.join(data, 'installer');
+  const ready = readJson(path.join(folder, 'ready.json'));
+  if (ready.sha256 === sha256) return ready.tries < 2;
+  fs.rmSync(folder, { recursive: true, force: true });
+  fs.mkdirSync(folder, { recursive: true });
+  const file = await net.fetch(`${RELEASE}/VorTuber-Setup.exe`, { cache: 'no-store', signal: AbortSignal.timeout(30 * 60000) });
+  if (!file.ok) throw new Error(`GitHub answered ${file.status}`);
+  const setup = path.join(folder, 'setup.exe');
+  const total = Number(file.headers.get('content-length')) || 120e6;
+  let done = 0;
+  const count = new Transform({ transform(part, _, next) { done += part.length; onProgress(Math.min(1, done / total)); next(null, part); } });
+  await pipeline(Readable.fromWeb(file.body), count, fs.createWriteStream(setup));
+  if (await hashOf(setup) !== sha256) { damaged = sha256; throw new Error('the installer arrived damaged'); }
+  fs.writeFileSync(path.join(folder, 'ready.json'), JSON.stringify({ built, sha256, tries: 0 }));
+  return true;
+}
+
+let onProgress = () => {};
+const newInstaller = (data) => (getting ||= getInstaller(data, (p) => onProgress(p)).finally(() => { getting = null; }));
+
+// Runs the installer that is ready, which opens VorTuber again when it's done. An installer gets two tries.
+async function install(data) {
+  if (!canReplace()) return false;
+  const folder = path.join(data, 'installer');
+  const setup = path.join(folder, 'setup.exe');
+  const ready = readJson(path.join(folder, 'ready.json'));
+  try {
+    if (!(ready.built > builtAt()) || await hashOf(setup) !== ready.sha256) { fs.rmSync(folder, { recursive: true, force: true }); return false; }
+    if (ready.tries >= 2) return false;
+    fs.writeFileSync(path.join(folder, 'ready.json'), JSON.stringify({ ...ready, tries: ready.tries + 1 }));
+    await new Promise((ok, no) => {
+      const run = spawn(setup, ['--updated', '--force-run'], { detached: true, stdio: 'ignore' });
+      run.once('spawn', () => { run.unref(); ok(); });
+      run.once('error', no);
+    });
+    return true;
+  } catch { return false; } // open the version that's here
+}
+
 async function start({ dir, data, newest = askGitHub }) {
+  // main.js still shows its little window here, so the progress goes there.
+  const box = BrowserWindow.getAllWindows()[0];
+  let shown = '';
+  onProgress = (p) => {
+    const text = `Updating… ${Math.round(p * 100)}%`;
+    if (text !== shown && box && !box.isDestroyed()) box.webContents.executeJavaScript(`document.getElementById('t').textContent = ${JSON.stringify(text)}`).catch(() => {});
+    shown = text;
+  };
+  // With slow internet VorTuber opens after a while. The download goes on, and the next opening installs it.
+  await Promise.race([newInstaller(data).catch(() => {}), new Promise((ok) => setTimeout(ok, 3 * 60000))]);
+  onProgress = () => {};
+  if (await install(data)) { app.exit(0); return new Promise(() => {}); }
   let quitting = false;
   let restarts = 0;
   const keepRunning = () => {
@@ -58,9 +136,10 @@ async function start({ dir, data, newest = askGitHub }) {
   Menu.setApplicationMenu(null);
   const icon = nativeImage.createFromPath(path.join(dir, 'desktop', 'icon.png'));
   const win = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 560, minHeight: 480, show: false, backgroundColor: '#151617', title: 'VorTuber', icon,
+    width: 1280, height: 820, minWidth: 560, minHeight: 480, show: false, backgroundColor: '#151617', title: `${NAME} ${app.getVersion()}`, icon,
     webPreferences: { backgroundThrottling: false },
   });
+  win.on('page-title-updated', (e) => e.preventDefault()); // keep the version in the title
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'vortuber:update') restart();
     else if (url === 'vortuber:check') check();
@@ -83,9 +162,9 @@ async function start({ dir, data, newest = askGitHub }) {
     if (!busy) restart();
   };
   const tray = new Tray(icon.resize({ width: 32, height: 32, quality: 'best' }));
-  tray.setToolTip('VorTuber');
+  tray.setToolTip(`${NAME} ${app.getVersion()}`);
   const menu = (label) => tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open VorTuber', click: show },
+    { label: `Open ${NAME}`, click: show },
     { label, click: restart },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -100,7 +179,7 @@ async function start({ dir, data, newest = askGitHub }) {
     if (quitting) return;
     e.preventDefault();
     win.hide();
-    if (!told) tray.displayBalloon({ title: 'VorTuber is still running', content: 'Your camera and mic stay on if you turned them on. Right-click this icon to quit.', icon });
+    if (!told) tray.displayBalloon({ title: `${NAME} is still running`, content: 'Your camera and mic stay on if you turned them on. Right-click this icon to quit.', icon });
     told = true;
   });
   app.on('will-quit', () => tray.destroy());
@@ -108,18 +187,27 @@ async function start({ dir, data, newest = askGitHub }) {
   // Look for a new version while it runs too. It's only installed at a restart, so it never interrupts anything.
   const have = /^[0-9a-f]{40}$/.test(path.basename(dir)) ? path.basename(dir) : readJson(path.join(dir, 'build.json')).commit;
   let checkedAt = 0;
-  let news = { state: 'checking', version: String(have || '').slice(0, 7) };
+  let news = { state: 'checking', app: app.getVersion(), version: String(have || '').slice(0, 7) };
   const tell = (state) => {
     news = { ...news, state };
     if (!win.isDestroyed()) win.webContents.executeJavaScript(`window.showUpdate?.(${JSON.stringify(news)})`).catch(() => {});
   };
+  let installer = false; // a newer .exe is ready
+  async function checkInstaller() {
+    if (installer) return;
+    try {
+      installer = await newInstaller(data);
+      if (installer) { menu('Restart and update (new version)'); tell('new'); }
+    } catch { /* the next check tries again */ }
+  }
   async function check() {
+    checkInstaller();
     checkedAt = Date.now();
     if (news.state !== 'new') tell('checking');
     try {
       const commit = await newest();
       const { bad } = readJson(path.join(data, 'version.json')); // one that didn't start
-      const isNew = commit !== have && commit !== bad;
+      const isNew = installer || (commit !== have && commit !== bad);
       menu(isNew ? 'Restart and update (new version)' : 'Restart and update');
       tell(isNew ? 'new' : 'same');
     } catch { if (news.state !== 'new') tell('failed'); }

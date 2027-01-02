@@ -42,7 +42,7 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 
 Closing the window leaves VorTuber running in the background, with its icon next to the clock. Your camera and mic stay on if you turned them on. Click the icon to open the window again, or right-click it and pick **Quit**.
 
-VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. **Setup** shows which version you have. Without internet it opens the version you have.
+VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. Without internet it opens the version you have.
 
 ## Expressions
 
@@ -55,7 +55,7 @@ Other programs still get the keys too, so pick ones they don't use.
 ## Keyboard
 
 Click **Keyboard** under the avatar and the avatar presses the keys you press on your real keyboard, in any window (Windows only).
-A hand the camera can see moves as usual, and a hand it can't see types. The **Keyboard** tab has ready-made styles, and settings for the size, the language on the keys, the lights and the colors.
+A hand the camera can see moves as usual, and a hand it can't see types. Turn off **Track arms** in **Movement** to keep both arms on the keyboard and mouse, while the camera moves only the head and body. The **Keyboard** tab has ready-made styles, and settings for the size, the language on the keys, the lights and the colors.
 
 Under **Lights** you can pick an effect, such as fire, rain, or keys that light up, ripple or heat up when you press them. **Keyboard lights** turns them off.
 

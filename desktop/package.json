@@ -17,6 +17,6 @@
     "electronLanguages": ["en-US"],
     "publish": null,
     "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "icon.png" },
-    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "shortcutName": "VorTuber", "artifactName": "VorTuber-Setup.exe" }
+    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "artifactName": "VorTuber-Setup.exe" }
   }
 }

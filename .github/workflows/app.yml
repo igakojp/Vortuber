@@ -1,0 +1,39 @@
+# Makes a new VorTuber-Setup.exe and puts it in a release, whenever something inside the .exe changed.
+# The installed apps get it from there by themselves. Everything else updates without this.
+name: Make the .exe
+on:
+  push:
+    branches: [main]
+    paths:
+      - desktop/main.js
+      - desktop/updater.js
+      - desktop/package.json
+      - desktop/icon.png
+      - desktop/build.ps1
+      - .github/workflows/app.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: app
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The first two numbers of the version come from package.json, the last one goes up by itself.
+      - name: Build and release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = (Get-Content desktop\package.json -Raw | ConvertFrom-Json).version -replace '\.\d+$'
+          $version = "$base.$env:GITHUB_RUN_NUMBER"
+          .\desktop\build.ps1 -Version $version
+          gh release create "v$version" dist\VorTuber-Setup.exe dist\app.json --target $env:GITHUB_SHA --title "VorTuber $version" --notes "Download VorTuber-Setup.exe and open it. If you already have VorTuber, it updates by itself." --latest
+          if ($LASTEXITCODE) { throw 'The release failed' }
