@@ -49,7 +49,7 @@
   }
 
   let talkTimer = 0;
-  createLink((m) => {
+  const link = createLink((m) => {
     if (m.type === 'pose') stage.setPose(m.pose);
     else if (m.type === 'version') checkVersion(m.id);
     else if (m.type === 'talk') {
@@ -66,9 +66,15 @@
       stage.setTalkFace(m.talkFace ?? null);
       stage.setExpressions(m.expressions || []);
       stage.setKeyboard(m.keyboard);
+      stage.setSharp(m.sharp || 0);
+      tellSize();
       if (!fixedUser) showUser(m.userId);
     }
   });
+  // The app shows how big the source is in OBS.
+  function tellSize() { if (window.obsstudio) link.send({ type: 'size', width: innerWidth, height: innerHeight }); }
+  window.addEventListener('resize', tellSize);
+  link.onStatus((ok) => { if (ok) tellSize(); });
 </script>
 </body>
 </html>

@@ -4,6 +4,7 @@
 //  - Downloads the MediaPipe tracking models once and serves them from ./cache (/mp/...)
 //  - Relays live tracking data from the control page to every OBS overlay over a WebSocket at /ws
 //  - Reads the keys and the mouse for the avatar's keyboard and the expression shortcuts while those are used (keys.ps1)
+//  - Saves the recordings that the control page makes
 //  - Reads where the VR headset, controllers and trackers are while a control page uses VR (vr.ps1)
 'use strict';
 const http = require('http');
@@ -144,8 +145,60 @@ function serveStatic(req, res, pathname) {
   });
 }
 
+// ---------- Recordings: the control page makes the video, and this saves it as it comes in ----------
+const VIDEOS = process.env.VORTUBER_VIDEOS || path.join(require('os').homedir(), 'Videos', 'VorTuber');
+let recording = null; // { file, handle }
+async function record(req, res, what, at) {
+  if (!KEY || req.headers['x-vortuber'] !== KEY) return send(res, 403, 'text/plain', 'Forbidden');
+  try {
+    if (what === 'start') {
+      if (recording) await recording.handle.close().catch(() => {});
+      recording = null;
+      fs.mkdirSync(VIDEOS, { recursive: true });
+      const d = new Date(), two = (n) => String(n).padStart(2, '0');
+      const name = `VorTuber ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
+      for (let n = 1; !recording; n++) {
+        const file = path.join(VIDEOS, `${name}${n > 1 ? ` (${n})` : ''}.webm`);
+        try { recording = { file, handle: await fs.promises.open(file, 'wx') }; } catch (err) { if (err.code !== 'EEXIST') throw err; }
+      }
+      return send(res, 200, 'text/plain; charset=utf-8', path.basename(recording.file));
+    }
+    if (what === 'write') {
+      if (!recording || !Number.isSafeInteger(at) || at < 0) return send(res, 409, 'text/plain', 'Nothing is being recorded.');
+      const { handle } = recording;
+      for await (const part of req) { await handle.write(part, 0, part.length, at); at += part.length; }
+      return send(res, 200, 'text/plain', 'ok');
+    }
+    if (what === 'end') {
+      const done = recording;
+      recording = null;
+      if (done) {
+        const { size } = await done.handle.stat();
+        await done.handle.close();
+        if (size <= 1024) fs.unlinkSync(done.file); // only the start of a file, without any picture
+      }
+      return send(res, 200, 'text/plain', 'ok');
+    }
+    if (what === 'show') {
+      fs.mkdirSync(VIDEOS, { recursive: true });
+      const name = path.basename(u8(await readAll(req)));
+      const file = path.join(VIDEOS, name);
+      // Explorer wants its quotes exactly like this.
+      if (name && fs.existsSync(file)) spawn('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true }).on('error', () => {});
+      else spawn('explorer.exe', [VIDEOS]).on('error', () => {});
+      return send(res, 200, 'text/plain', 'ok');
+    }
+    send(res, 404, 'text/plain', 'Not found');
+  } catch (err) {
+    send(res, 500, 'text/plain; charset=utf-8', err.code === 'ENOSPC' ? 'the disk is full.' : err.message);
+  }
+}
+const u8 = (body) => body.toString('utf8');
+async function readAll(req) { const parts = []; for await (const p of req) parts.push(p); return Buffer.concat(parts); }
+
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://localhost');
+  if (req.method === 'POST' && u.pathname.startsWith('/record/')) return record(req, res, u.pathname.slice('/record/'.length), Number(u.searchParams.get('at')));
   if (req.method !== 'GET') return send(res, 405, 'text/plain', 'Method not allowed');
   if (u.pathname.startsWith('/vortex/')) return proxy(req, res, u.pathname.slice('/vortex/'.length), u.search);
   if (u.pathname === '/faces.json') return faces(res);

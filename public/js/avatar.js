@@ -135,8 +135,7 @@ const REST_FRAME = frameFrom(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0
 const REST_FRAME_INV = REST_FRAME.clone().transpose();
 
 export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: transparent, premultipliedAlpha: false, preserveDrawingBuffer: false });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: transparent, premultipliedAlpha: true, preserveDrawingBuffer: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.CustomToneMapping;
@@ -180,13 +179,29 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
   const live = { bodyX: 0, bodyY: 0, roll: 0, yaw: 0, pitch: 0, legs: [new THREE.Quaternion(), new THREE.Quaternion()], legsTo: [new THREE.Quaternion(), new THREE.Quaternion()], up0: 0, up1: 0, turn: 0, swing: 0, swingSpeed: 0, talk: 0, free: 1, hYaw: 0, hPitch: 0, hRoll: 0, busy: 0, glance: 0, look: 0, tap: 0, arms: [restArm(), restArm()] };
   const speed = {}; // of the values in live
 
+  let sharp = 0; // draw at least this many lines
+  let record = null; // { size, onPicture } while recording: the picture has exactly that size then
   function resize() {
-    const w = canvas.clientWidth || canvas.width;
-    const h = canvas.clientHeight || canvas.height;
+    const [w, h] = record ? record.size : [canvas.clientWidth || canvas.width, canvas.clientHeight || canvas.height];
+    const most = Math.sqrt((4096 * 2304) / (w * h)); // more is too much for the graphics card
+    const normal = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(record ? 1 : Math.max(normal, Math.min(sharp / h, most)));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     placeCamera();
+  }
+
+  function setSharp(lines) {
+    if (lines === sharp) return;
+    sharp = lines;
+    resize();
+  }
+
+  // Draws at exactly this size and calls onPicture after every picture. null goes back to the size on the screen.
+  function capture(size, onPicture) {
+    record = size && { size, onPicture };
+    resize();
   }
 
   function placeCamera() {
@@ -885,10 +900,11 @@ export function createStage(canvas, { transparent = true, maxFps = 0 } = {}) {
     last = now;
     step(dt);
     renderer.render(scene, camera);
+    if (record) record.onPicture();
   }
   window.addEventListener('resize', resize);
   resize();
   requestAnimationFrame(loop);
 
-  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setKeyboard, pressKey, useMouse, resize, get loaded() { return !!avatar; } };
+  return { loadUser, loadOutfit, setPose, setView, setTalkFace, setTalking, setExpressions, setExpression, setKeyboard, pressKey, useMouse, resize, setSharp, capture, get loaded() { return !!avatar; } };
 }

@@ -1,6 +1,6 @@
 # VorTuber
 
-Move a Vortex avatar with your webcam or your VR headset and show it in OBS with no background.
+Move a Vortex avatar with your webcam or your VR headset and show it in OBS with no background, or record it in 4K.
 
 **[Download VorTuber for Windows](https://github.com/igakojp/Vortuber/releases/latest/download/VorTuber-Setup.exe)**
 
@@ -37,12 +37,13 @@ Your avatar shows up with no background. If it doesn't, check that VorTuber is r
 - **Faces:** add expressions you turn on with a shortcut.
 - **Keyboard:** click **Keyboard** under the avatar to make it type and use a mouse along with you.
 - **View:** show the full body or only the upper body, and set the zoom.
+- **Record:** click **Record** under the avatar to make a video of it with no background.
 
 ### Running and updating
 
 Closing the window leaves VorTuber running in the background, with its icon next to the clock. Your camera and mic stay on if you turned them on. Click the icon to open the window again, or right-click it and pick **Quit**.
 
-VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. Without internet it opens the version you have.
+VorTuber gets the newest version by itself every time it starts. Opening it while it's still in the tray works too, unless the camera or the mic is on or you're recording. While it runs, it looks for a new one every 10 minutes and tells you when there is one. Click **Restart and update** then, or right-click its icon and pick it there. The title of the window and **Setup** show which version you have. When the app itself changes, such as its name or icon, it gets a new `.exe` the same way, so you never have to download it again. Without internet it opens the version you have.
 
 ## Expressions
 
@@ -84,9 +85,21 @@ A headset and two controllers move the head, body and arms. For full body, add t
 - The keyboard and mouse hide in VR, because you hold controllers. Turn off **Hide the keyboard and mouse in VR** in **Movement** to keep them.
 - The avatar keeps facing the viewers when you turn. With **Turn all the way around with me** it shows its back when you do.
 
+## Recording
+
+Click **Record** under the avatar. It starts right away and stops when you click it again. The video is saved in the **VorTuber** folder in your **Videos**, and **Show it** opens that folder.
+
+The video has no background. In **View** you can pick its size (4K, 1440p, 1080p, 720p, or any width and height with **Custom**) and turn **Record my voice** on or off. Your voice is recorded even when **Mic** is off, but the avatar only shows its talking face when **Mic** is on.
+
+It records 30 pictures a second as a WebM file (VP9 with transparency). OBS (as a **Media Source**) and browsers show it with no background. Some video editors don't read the transparency of WebM files. For those, convert it to ProRes 4444 first, for example with [Shutter Encoder](https://www.shutterencoder.com).
+
+4K takes a lot of power, even more while the camera tracks you. If VorTuber says your PC can't keep up, pick a smaller size.
+
 ## OBS
 
 The link for OBS is `http://localhost:7420/overlay.html`. Keep VorTuber running while you stream. Its window can be closed. When VorTuber updates, the page in OBS gets the new version by itself.
+
+To zoom in on the avatar in OBS and keep it sharp, pick a **Resolution** in **Setup**. OBS decides how big the source really is, so VorTuber tells you which **Width** and **Height** to set there. For 4K that's 3840 and 2160. Then right-click the source and pick **Transform**, **Fit to screen**. Bigger sizes need a better graphics card.
 
 You can add these to the end of the link:
 
@@ -109,6 +122,7 @@ Use `&` between them if you want more than one: `overlay.html?user=123&zoom=1.3`
 ## Privacy
 
 Your camera and mic are only used on your PC. OBS gets the movement, never the picture or the sound.
+Recordings are only saved on your PC. They show the avatar, never your camera, and have your voice only while **Record my voice** is on.
 The camera box only shows lines, unless you hold **Hold to show me**.
 The mouse is only read while **Keyboard** is on. Key presses are read while it's on or an expression has a shortcut, and with only shortcuts they never leave the server. They only go to VorTuber's own pages on this PC and are never saved.
 Your headset, controllers and trackers are only read while **VR** is on.

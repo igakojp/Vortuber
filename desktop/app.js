@@ -17,7 +17,7 @@ const KEY = crypto.randomBytes(24).toString('hex'); // the server only gives the
 // Resolves once the server is up.
 function runServer(dir, data, onStop) {
   return new Promise((resolve, reject) => {
-    const server = utilityProcess.fork(path.join(dir, 'server.js'), [], { stdio: 'pipe', serviceName: 'VorTuber server', env: { ...process.env, PORT: String(PORT), VORTUBER_FILES: data, VORTUBER_KEY: KEY } });
+    const server = utilityProcess.fork(path.join(dir, 'server.js'), [], { stdio: 'pipe', serviceName: 'VorTuber server', env: { ...process.env, PORT: String(PORT), VORTUBER_FILES: data, VORTUBER_KEY: KEY, VORTUBER_VIDEOS: process.env.VORTUBER_VIDEOS || path.join(app.getPath('videos'), NAME) } });
     let up = false;
     let problem = '';
     const timer = setTimeout(() => { reject(new Error('The server took too long to start.')); server.kill(); }, 20000);
@@ -158,7 +158,7 @@ async function start({ dir, data, newest = askGitHub }) {
     show();
     await check();
     if (news.state !== 'new' || quitting) return;
-    const busy = await win.webContents.executeJavaScript("['camToggle', 'micToggle'].some((id) => document.getElementById(id).getAttribute('aria-pressed') === 'true') || !!document.querySelector('#vrToggle.live')").catch(() => true);
+    const busy = await win.webContents.executeJavaScript("['camToggle', 'micToggle', 'recToggle'].some((id) => document.getElementById(id).getAttribute('aria-pressed') === 'true') || !!document.querySelector('#vrToggle.live')").catch(() => true);
     if (!busy) restart();
   };
   const tray = new Tray(icon.resize({ width: 32, height: 32, quality: 'best' }));
@@ -174,7 +174,14 @@ async function start({ dir, data, newest = askGitHub }) {
 
   // Closing the window leaves everything running.
   let told = false;
-  app.on('before-quit', () => { quitting = true; });
+  let finished = false;
+  app.on('before-quit', (e) => {
+    quitting = true;
+    if (finished || win.isDestroyed()) return;
+    e.preventDefault(); // a recording that still runs is finished first
+    Promise.race([win.webContents.executeJavaScript('window.endRecording?.()'), new Promise((ok) => setTimeout(ok, 8000))])
+      .catch(() => {}).finally(() => { finished = true; app.quit(); });
+  });
   win.on('close', (e) => {
     if (quitting) return;
     e.preventDefault();

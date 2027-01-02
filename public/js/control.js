@@ -4,6 +4,7 @@ import { drawKeyboard, EFFECT_USES } from './keyboard.js';
 import { drawMouse, mouseParts, MOUSE_TYPES } from './mouse.js';
 import { createTracker, SKELETON, HAND_LINES } from './tracker.js';
 import { createVr } from './vr.js';
+import { startRecording } from './recorder.js';
 import { createLink } from './link.js';
 import { startVoice } from './voice.js';
 import { createExpressions } from './expressions.js';
@@ -25,6 +26,7 @@ const defaults = {
   mousePad: 'rect', mousePadSize: 1, mousePadDesign: 'plain', mousePadColor: '#1c1d1f', mousePadColor2: '#3a3d42', mousePadLight: false,
   mouseRing: true, mouseWheelLight: true, mouseLogo: false, mouseSideLight: false, mouseColor: '#ffffff', mouseColor2: '#101828', mouseSpeed: 1, mouseBright: 1,
   micId: '', micThreshold: 0.45, talkFace: 354, autoStart: false, tab: 'setup',
+  obsSize: '0', recSize: '2160', recWide: 1080, recHigh: 1920, recVoice: true,
 };
 const stored = readStore();
 const S = { ...defaults, ...stored };
@@ -55,6 +57,7 @@ const link = createLink((m) => {
   else if (m.type === 'keys') showKeys(m.state, m.message);
   else if (m.type === 'vr') showVr(m.state, m.message);
   else if (m.type === 'vrplace') moveVr(m.devices);
+  else if (m.type === 'size') showObsSize([m.width, m.height]);
   else if (m.type === 'expression') { stage.setExpression(m.id); faces.show(m.id); }
 });
 link.onStatus((ok) => {
@@ -80,7 +83,7 @@ const keyboardOf = () => ({
   mouseNumbers: S.mouseNumbers && !S.keyHide, // hidden keys are swapped for others
   caseColor: S.keyCase, keyColor: S.keyCaps, sideColor: S.keySides, enterColor: S.keyEnter,
 });
-function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf() }); }
+function sendConfig() { link.send({ type: 'config', userId: S.userId, view: viewOf(), talkFace: S.talkFace, expressions: expressionsOf(), keyboard: keyboardOf(), sharp: Number(S.obsSize) }); }
 const expressionsOf = () => S.expressions.map(({ id, face, talk }) => ({ id, face, talk }));
 function applyView() { stage.setView(viewOf()); sendConfig(); }
 
@@ -389,6 +392,20 @@ $('copyUrl').onclick = async () => {
 };
 
 // ---------- Settings in a file, to keep them or move them to another PC ----------
+// ---------- Resolution in OBS ----------
+// The size of the source is set in OBS itself, so this says what to type there.
+let inObs = null; // [width, height], once OBS shows the page
+function showObsSize(size) {
+  inObs = size || inObs;
+  const high = Number(S.obsSize), wide = Math.round((high * 16) / 9);
+  const now = inObs ? `In OBS the source is ${inObs[0]} × ${inObs[1]} now.` : '';
+  $('obsSizeNote').textContent = !high ? now
+    : inObs && inObs[1] >= high ? `${now} That's big enough.`
+    : `${now} To zoom in and keep it sharp, double-click the source in OBS and set Width to ${wide} and Height to ${high}. Then right-click it and pick Transform, Fit to screen.`.trim();
+}
+bindValue('obsSize', () => { showObsSize(); sendConfig(); });
+showObsSize();
+
 const NOT_MOVED = ['cameraId', 'micId', 'tab']; // cameras and mics have another id there
 $('saveFile').onclick = () => {
   const settings = Object.fromEntries(Object.entries(S).filter(([id]) => !NOT_MOVED.includes(id)));
@@ -859,6 +876,80 @@ navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (micOn && 
 $('micToggle').onclick = () => { micMessage(''); if (micOn) stopMic(); else startMic(); };
 $('micSelect').addEventListener('change', () => { S.micId = $('micSelect').value; save(); if (micOn) startMic(); });
 
+// ---------- Recording: a video of the avatar with a transparent background ----------
+let recorder = null;
+let recEnding = null; // while the video is being finished
+let recTimer = 0;
+let recName = ''; // the last video
+const MOST_DOTS = 3840 * 2160;
+// The width and height of the video. The encoder wants steps of 4.
+function recSizeOf() {
+  if (S.recSize !== 'custom') return [Math.round((S.recSize * 16) / 9), Number(S.recSize)];
+  let size = [S.recWide, S.recHigh].map((n) => Math.min(4096, Math.max(64, Number(n) || 64)));
+  const much = Math.sqrt(MOST_DOTS / (size[0] * size[1]));
+  if (much < 1) size = size.map((n) => n * much);
+  return size.map((n) => Math.max(64, Math.floor(n / 4) * 4));
+}
+const recLabel = () => (S.recSize === 'custom' ? recSizeOf().join(' × ') : S.recSize === '2160' ? '4K' : `${S.recSize}p`);
+function recSay(text, bad = false) {
+  $('recText').textContent = text;
+  $('recMsg').hidden = !text;
+  $('recMsg').classList.toggle('bad', bad);
+  $('recOpen').hidden = !recName || !!recorder;
+}
+function showRecorder() {
+  const s = recorder ? Math.floor(recorder.clock() / 1000) : 0;
+  $('recToggle').setAttribute('aria-pressed', String(!!recorder));
+  $('recToggle').disabled = !!recEnding;
+  $('recState').textContent = recEnding ? 'Saving…' : recorder ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : recLabel();
+  for (const id of ['recSize', 'recWide', 'recHigh', 'recVoice']) $(id).disabled = !!(recorder || recEnding);
+  $('recCustom').hidden = S.recSize !== 'custom';
+  const size = recSizeOf();
+  $('recSizeNote').textContent = S.recSize === 'custom' && (size[0] !== Number(S.recWide) || size[1] !== Number(S.recHigh)) ? `The video will be ${size.join(' × ')}.` : '';
+}
+function beginRecording() {
+  recName = '';
+  recSay('');
+  let problem = '';
+  try {
+    recorder = startRecording({
+      stage, canvas: $('stage'), size: recSizeOf(), voice: S.recVoice ? { deviceId: S.micId } : null,
+      onProblem: (text, stopped) => { problem = text; if (stopped) endRecording(text); else recSay(text, true); },
+    });
+  } catch (e) {
+    stage.capture(null);
+    recSay(`Couldn't start recording: ${e.message}.`, true);
+    return;
+  }
+  clearInterval(recTimer);
+  recTimer = setInterval(() => {
+    showRecorder();
+    if (recorder && !problem && recorder.clock() > 4000 && recorder.missed() > 0.15) { problem = 'slow'; recSay(`Your PC can't keep up with ${recLabel()}, so the video may stutter. Pick a smaller size in View.`, true); }
+  }, 250);
+  showRecorder();
+}
+function endRecording(problem = '') {
+  if (!recorder) return recEnding;
+  const run = recorder;
+  recorder = null;
+  clearInterval(recTimer);
+  recEnding = run.stop().then((name) => {
+    recName = name || '';
+    recEnding = null;
+    recSay(problem || (name ? `Saved as ${name}.` : 'Nothing was recorded.'), !!problem || !name);
+    showRecorder();
+  });
+  showRecorder();
+  return recEnding;
+}
+window.endRecording = () => endRecording(); // the app waits for this before it closes
+$('recToggle').onclick = () => { if (recorder) endRecording(); else if (!recEnding) beginRecording(); };
+const showFolder = (name) => fetch('/record/show', { method: 'POST', body: name }).catch(() => {});
+$('recOpen').onclick = () => showFolder(recName);
+$('recFolder').onclick = () => showFolder('');
+for (const id of ['recSize', 'recWide', 'recHigh']) bindValue(id, showRecorder);
+bindCheck('recVoice', () => {});
+showRecorder();
 // ---------- Expressions ----------
 let vortexFaces = null;
 function getFaces() {
